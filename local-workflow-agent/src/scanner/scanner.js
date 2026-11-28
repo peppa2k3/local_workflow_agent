@@ -52,12 +52,16 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
     try { const value = fn(); db.exec('COMMIT'); return value; }
     catch (e) { db.exec('ROLLBACK'); throw e; }
   }
+  const quotaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
+  function currentQuota() {
+    const day = quotaDate.format(Date.now());
+    const quota = get('quota');
+    return quota?.day === day ? quota : { day, used: 0 };
+  }
   async function api(method, params, cfg) {
     if (!key) throw Error('Thiếu YOUTUBE_API_KEY');
-    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
     transaction(() => {
-      const quota = get('quota');
-      const used = quota?.day === day ? quota.used : 0;
+      const { day, used } = currentQuota();
       if (used >= cfg.requestsPerDay) throw Error('Đã hết ngân sách request trong ngày');
       set('quota', { day, used: used + 1 });
     });
@@ -186,7 +190,7 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
     let cfg, groups = [], configurationError;
     try { cfg = config(); groups = topics(); } catch (e) { configurationError = e.message; }
     return { enabled: Boolean(get('enabled')), scanning, error: configurationError || error, syncError,
-      quota:get('quota'), next:get('next'), directory, config:cfg || null, topics:groups, rows:rows() };
+      quota:currentQuota(), next:get('next'), directory, config:cfg || null, topics:groups, rows:rows() };
   }
   function editor() {
     let cfg;

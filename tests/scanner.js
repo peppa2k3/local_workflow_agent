@@ -190,6 +190,10 @@ const protocol = require('../local-workflow-agent/shared/remote-protocol');
     assert.match(scanner.status().error,/ngân sách/);
     assert.equal(scanner.status().quota.used,2);
     scanner.toggle(false);
+    Date.now = () => clock() + 86400000;
+    assert.equal(scanner.status().quota.used,0);
+    await scanner.audit([ids[0]]);
+    assert.equal(scanner.status().quota.used,1);
     await run(binary('ffmpeg','FFMPEG_PATH'),['-v','error','-f','lavfi','-i','color=c=blue:s=160x128:r=10:d=1',
       '-f','lavfi','-i','sine=duration=1','-metadata:s:a:0','language=vie','-shortest',fixture]);
     const json = path.join(dir,'fixture.json');
