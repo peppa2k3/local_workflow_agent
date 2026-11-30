@@ -283,7 +283,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
     if (!body.ok) return stepFailed(s, body, true);
     const { action, completion } = s.currentStep;
     const risky = ['click', 'upload'].includes(action);
-    const positiveRequired = action === 'upload' || completion?.stage === 'published';
+    const positiveRequired = action === 'upload' || Boolean(completion?.stage);
     const confirmed = body.confirmed === true && (!risky ||
       (Boolean(completion?.locator || completion?.selector) &&
         (!positiveRequired || !completion.state || ['visible', 'enabled'].includes(completion.state))));

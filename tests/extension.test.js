@@ -57,6 +57,12 @@ test('policy: click after dispatch is never retryable and becomes unverified', (
   assert.equal(StepPolicy.classify(new Error('boom'), { action: 'type', text: 'a' }, true).retryable, true);
   assert.equal(StepPolicy.classify(new Error('boom'), { action: 'type', text: 'a', clear: false }, true).retryable, false);
 });
+test('policy: disappearing progress cannot confirm a submit or upload stage', () => {
+  for (const stage of ['uploaded', 'processed', 'published']) {
+    assert.equal(StepPolicy.hasResultCondition(click({ completion: { selector: '#spinner', state: 'hidden', stage } })), false);
+  }
+  assert.equal(StepPolicy.hasResultCondition(click({ completion: { selector: '#dialog', state: 'hidden' } })), true);
+});
 
 test('a button that appears late is clicked once after retry; attempts reported', async () => {
   let calls = 0;

@@ -93,7 +93,7 @@ function validateStep(step, uploadPath = '') {
   if (step.action === 'click' && step.settleMs === undefined) step.settleMs = 0;
   const finish = () => { if (warnings.length) step.warnings = warnings; else delete step.warnings; return step; };
   if (step.action === 'click' && !step.completion) warnings.push('Click thiếu completion: kịch bản sẽ dừng ở trạng thái Chưa xác minh sau khi bấm.');
-  if (step.completion?.stage === 'published' && step.completion.state === 'hidden') warnings.push('Cần tín hiệu xuất bản hiển thị để xác nhận đã đăng.');
+  if (step.action !== 'upload' && step.completion?.stage && step.completion.state === 'hidden') warnings.push('Cần tín hiệu hiển thị hoặc có thể tương tác để xác nhận giai đoạn đã khai báo.');
   if (step.action !== 'upload') return finish();
   if (!step.completion) warnings.push('Upload chưa có completion: kịch bản sẽ dừng ở trạng thái Chưa xác minh sau khi chọn file.');
   if (['hidden', 'appearedThenHidden'].includes(step.completion?.state)) warnings.push('Phần tử biến mất chỉ là tín hiệu tiến trình. Dùng điều kiện hiển thị hoặc có thể tương tác để xác nhận upload.');
