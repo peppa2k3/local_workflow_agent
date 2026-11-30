@@ -64,5 +64,14 @@
     return 'done';
   }
 
-  return { clamp, stepError, retryConfig, completionTimeout, isIdempotent, errorType, classify, stageFor, RETRYABLE_ACTIONS, UNVERIFIED_ACTIONS };
+  function hasResultCondition(step) {
+    const condition = step.completion;
+    if (!condition?.locator && !condition?.selector) return false;
+    if (step.action === 'upload' || condition.stage === 'published') {
+      return !condition.state || ['visible', 'enabled'].includes(condition.state);
+    }
+    return true;
+  }
+
+  return { clamp, stepError, retryConfig, completionTimeout, isIdempotent, errorType, classify, stageFor, hasResultCondition, RETRYABLE_ACTIONS, UNVERIFIED_ACTIONS };
 });

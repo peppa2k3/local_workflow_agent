@@ -37,7 +37,7 @@ function load({ page, agent = {} } = {}) {
   return { run: (j, step) => context.execute(j, step), job, log, state, clicks: () => log.debugger.filter(x => x === 'Input.dispatchMouseEvent:mousePressed').length };
 }
 const click = (extra = {}) => ({ action: 'click', locator: 'Next', ...extra });
-const point = { ok: true, x: 5, y: 5 };
+const point = { ok: true, clickId: 'candidate' };
 const notFound = { ok: false, errorType: 'element_not_found', error: 'Element not actionable or not found: Next', dispatched: false };
 
 test('policy: retry is off by default and bounded', () => {
@@ -68,6 +68,26 @@ test('without retry config a missing element fails once (legacy behaviour)', asy
   const h = load({ page: m => m.type === 'clickPoint' ? notFound : { ok: true } });
   await assert.rejects(h.run(h.job(), click()), e => e.details.type === 'element_not_found' && e.details.attempts === 1 && !e.details.unverified);
   assert.equal(h.clicks(), 0);
+});
+test('a stale click point is replaced within the locator timeout without sending a press', async () => {
+  let validations = 0;
+  const h = load({ page: m => {
+    if (m.type === 'clickPoint') return point;
+    if (m.type === 'validateClick' && ++validations === 1) {
+      return { ok: false, errorType: 'target_changed', dispatched: false, error: 'SPA replaced the button' };
+    }
+    return { ok: true, x: 5, y: 5, clicked: true };
+  } });
+  const out = await h.run(h.job(), click());
+  assert.equal(out.attempts, 1);
+  assert.equal(validations, 2);
+  assert.equal(h.clicks(), 1);
+});
+test('a success element already visible before dispatch is not accepted', async () => {
+  const h = load({ page: m => m.type === 'clickPoint' ? point : { ok: true, satisfied: true, matched: 1 } });
+  await assert.rejects(h.run(h.job(), click({ completion: { locator: 'Done', timeoutMs: 1000 } })),
+    e => e.details.unverified && e.details.type === 'completion_timeout');
+  assert.equal(h.clicks(), 1);
 });
 test('completion waits by state, beyond the old fixed timeout, and reports confirmation + stage', async () => {
   const t0 = Date.now();

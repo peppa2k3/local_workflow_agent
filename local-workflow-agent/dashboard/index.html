@@ -618,7 +618,7 @@ function render() {
     const fields = document.createElement('div'); fields.className = 'fields';
     if (step.action === 'click') {
       const hint = document.createElement('p'); hint.style.gridColumn = '1 / -1';
-      hint.textContent = 'Nút có thể vẫn hiển thị sau khi click. Nếu cần chờ chuyển bước hoặc dữ liệu tải xong, điền Chờ phần tử kết quả hoặc thêm bước Chờ phần tử.';
+      hint.textContent = 'Đặt phần tử xác nhận kết quả click, ví dụ nút của màn hình tiếp theo hoặc thông báo đã đăng. Thiếu xác nhận, kịch bản dừng ở bước này.';
       fields.append(hint);
     }
     if (step.action === 'type') {
@@ -636,7 +636,7 @@ function render() {
     }
     if (step.action === 'upload') {
       const hint = document.createElement('p'); hint.style.gridColumn = '1 / -1';
-      hint.textContent = 'Điền tên/URL page đích để lưu đúng page khi website mở màn hình soạn bài. UUID là ID trong Content Manager. Thời gian upload được lưu riêng; chọn file xong chưa xác nhận đã Đăng.';
+      hint.textContent = 'Chọn điều kiện báo file đã sẵn sàng hoặc đã được tải lên. Nếu trang cần nút Gửi hoặc Đăng, thêm bước click với điều kiện xác nhận riêng. Chỉ thấy thanh tiến trình biến mất sẽ dừng ở trạng thái Chưa xác minh.';
       fields.append(hint);
       const loadPages = document.createElement('button'); loadPages.className = 'btn ghost'; loadPages.type = 'button'; loadPages.textContent = 'Chọn page từ MongoDB';
       loadPages.onclick = () => handle(async () => {

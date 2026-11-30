@@ -44,7 +44,7 @@ test('validateStep: new completion fields need a locator, are range-checked', ()
 });
 test('upload without completion warns that only file selection is confirmed', () => {
   const step = prep({ action: 'upload', locator: 'x', filePath: video });
-  assert.match(step.warnings.join(' '), /chỉ xác nhận đã chọn file/);
+  assert.match(step.warnings.join(' '), /dừng ở trạng thái Chưa xác minh/);
   assert.equal(prep({ action: 'upload', locator: 'x', filePath: video, completion: { locator: 'y', stage: 'uploaded' } }).warnings, undefined);
 });
 test('budget: covers legacy worst case, completion timeout and retries', () => {
@@ -113,15 +113,26 @@ test('agent-side timeout of a click is unverified; of a waitFor is a plain failu
     assert.equal(wf.status('Default').errorType, expected === 'unverified' ? 'unverified' : 'agent_timeout');
   }
 });
-test('success records stage/verification and passes them to upload history', async () => {
-  const { wf, s, recorded } = harness([{ action: 'upload', locator: 'x', filePath: video }]);
+test('selected file is recorded but an unverified upload stops before the next step', async () => {
+  const { wf, s, recorded } = harness([{ action: 'upload', locator: 'x', filePath: video }, click()]);
   await tick(); await tick();
   const a = wf.next(s, 1);
   wf.result(s, { ok: true, stage: 'file_selected', confirmed: false, attempts: 1, runId: a.runId, id: 0, token: a.step.token });
   const st = wf.status('Default');
-  assert.equal(st.steps[0].stage, 'file_selected'); assert.equal(st.steps[0].verification, 'not_verified');
-  assert.match(st.steps[0].warnings[0], /chỉ xác nhận đã chọn file/);
+  assert.equal(st.steps[0].stage, 'file_selected'); assert.equal(st.steps[0].verification, 'unverified');
+  assert.equal(st.steps[0].state, 'unverified');
+  assert.equal(st.steps[1].state, 'pending');
+  assert.equal(st.running, false);
   assert.equal(recorded[0][2].confirmed, false);
+});
+test('a legacy ok response without confirmed click stops the run', () => {
+  const { wf, s } = harness([click(), click()]);
+  const a = wf.next(s, 1);
+  wf.result(s, { ok: true, confirmed: false, runId: a.runId, id: 0, token: a.step.token });
+  const st = wf.status('Default');
+  assert.equal(st.steps[0].state, 'unverified');
+  assert.equal(st.steps[1].state, 'pending');
+  assert.equal(st.running, false);
 });
 test('old scenario JSON (no new fields) still prepares and dispatches unchanged', () => {
   const { wf, s } = harness([{ action: 'click', locator: 'Next', timeoutMs: 5000 }]);

@@ -84,7 +84,7 @@ function validateStep(step, uploadPath = '') {
     // without it, but the step now says so. A condition that uses the new fields must be complete.
     if (!String(completion.locator || '').trim() && !String(completion.selector || '').trim()) {
       if (completion.timeoutMs !== undefined || completion.stage !== undefined || completion.state === 'appearedThenHidden') throw new Error('completion có timeoutMs/stage nhưng thiếu locator');
-      warnings.push('completion chưa có locator nên bị bỏ qua: bước chỉ hoàn tất theo hành động, không chờ điều kiện.');
+      warnings.push('completion chưa có locator nên không thể dùng để xác nhận kết quả.');
       delete step.completion;
     }
   }
@@ -92,8 +92,11 @@ function validateStep(step, uploadPath = '') {
   // page mutating. Navigation and explicit result conditions still wait below.
   if (step.action === 'click' && step.settleMs === undefined) step.settleMs = 0;
   const finish = () => { if (warnings.length) step.warnings = warnings; else delete step.warnings; return step; };
+  if (step.action === 'click' && !step.completion) warnings.push('Click thiếu completion: kịch bản sẽ dừng ở trạng thái Chưa xác minh sau khi bấm.');
+  if (step.completion?.stage === 'published' && step.completion.state === 'hidden') warnings.push('Cần tín hiệu xuất bản hiển thị để xác nhận đã đăng.');
   if (step.action !== 'upload') return finish();
-  if (!step.completion) warnings.push('Upload chưa có completion: chỉ xác nhận đã chọn file, chưa xác nhận tải lên/xử lý/đăng. Thêm điều kiện chờ (ví dụ nút Đăng sẵn sàng) để bước chỉ hoàn tất khi website báo xong.');
+  if (!step.completion) warnings.push('Upload chưa có completion: kịch bản sẽ dừng ở trạng thái Chưa xác minh sau khi chọn file.');
+  if (['hidden', 'appearedThenHidden'].includes(step.completion?.state)) warnings.push('Phần tử biến mất chỉ là tín hiệu tiến trình. Dùng điều kiện hiển thị hoặc có thể tương tác để xác nhận upload.');
   validateUploadMetadata(step);
   const inputPath = isClip(step.filePath) ? clipFile(step.folder, step.filePath.slice(prefix.length)) : uploadPath || step.filePath ||
     (step.folder && step.filename ? path.join(step.folder, step.filename) : '');

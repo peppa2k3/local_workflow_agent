@@ -258,7 +258,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
     const message = unverified
       ? `Step ${s.index + 1}: ${reason}. Kết quả chưa xác định: chưa xác nhận được thao tác trên trang có thành công hay không. Hãy kiểm tra trang trước khi chạy lại để tránh đăng/upload trùng.`
       : `Step ${s.index + 1}: ${reason}`;
-    Object.assign(record, { error_type: body.errorType || 'action_failed', verification: unverified ? 'unverified' : 'failed',
+    Object.assign(record, { stage: body.stage || record.stage || null, error_type: body.errorType || 'action_failed', verification: unverified ? 'unverified' : 'failed',
       attempts: body.attempts ?? record.attempts ?? 1, dispatched: typeof body.dispatched === 'boolean' ? body.dispatched : null });
     if (!unverified && allowContinue && body.errorType === 'element_not_found' && body.dispatched === false && s.currentStep?.onError === 'continue') {
       Object.assign(record, { continued: true });
@@ -281,7 +281,13 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
     if (typeof body.actionUrl === 'string') s.steps[s.index].action_url = body.actionUrl;
     if (Number.isInteger(body.attempts)) s.steps[s.index].attempts = body.attempts;
     if (!body.ok) return stepFailed(s, body, true);
-    Object.assign(s.steps[s.index], { stage: body.stage || null, verification: body.confirmed === true ? 'confirmed' : 'not_verified' });
+    const { action, completion } = s.currentStep;
+    const risky = ['click', 'upload'].includes(action);
+    const positiveRequired = action === 'upload' || completion?.stage === 'published';
+    const confirmed = body.confirmed === true && (!risky ||
+      (Boolean(completion?.locator || completion?.selector) &&
+        (!positiveRequired || !completion.state || ['visible', 'enabled'].includes(completion.state))));
+    Object.assign(s.steps[s.index], { stage: body.stage || null, verification: confirmed ? 'confirmed' : 'not_verified' });
     s.lastStepMs = Date.now() - s.stepStartedAt;
     if (s.currentStep.action === 'closeTab') {
       const closedTabId = s.openedTabIds.pop();
@@ -296,18 +302,22 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
     if (typeof body.pageUrl === 'string' && /^https?:\/\//.test(body.pageUrl)) s.currentUrl = body.pageUrl;
     else if (s.currentStep.action === 'openUrl') s.currentUrl = s.currentStep.url;
     try {
-      if (s.currentStep.action === 'upload' && activity) {
+      if (action === 'upload' && activity && (confirmed || body.stage === 'file_selected')) {
         s.steps[s.index].upload = activity.recordUpload(s.currentStep, s.uploadFile, { runId: s.executionId, index: s.index,
-          actualUrl: typeof body.actionUrl === 'string' ? body.actionUrl : s.currentUrl, stage: s.currentStep.completion?.stage || null, confirmed: body.confirmed === true && body.stage === s.currentStep.completion?.stage });
+          actualUrl: typeof body.actionUrl === 'string' ? body.actionUrl : s.currentUrl, stage: completion?.stage || null, confirmed: confirmed && body.stage === completion?.stage });
       }
       const sourceNumber = s.steps[s.index].upload_step;
-      if (sourceNumber && body.confirmed === true && body.stage === s.currentStep.completion?.stage) {
+      if (sourceNumber && confirmed && body.stage === completion?.stage) {
         const source = s.steps[sourceNumber - 1];
         const event = source.upload;
         source.upload = activity.recordUpload({ filePath: event.file_path, pageId: event.page_id, pageUrl: event.page_url, publicationDesc: event.description },
           event, { runId: s.executionId, index: event.step_index, actualUrl: event.actual_url, stage: body.stage, confirmed: true });
       }
       if (s.currentUrl) s.steps[s.index].result_url = s.currentUrl;
+      if (risky && !confirmed) return stepFailed(s, {
+        ...body, status: 'unverified', errorType: 'completion_unverified', dispatched: true,
+        error: action === 'upload' ? 'Cần tín hiệu từ trang xác nhận upload sau khi chọn file' : 'Cần điều kiện hoàn tất xác nhận kết quả click'
+      }, false);
       endStep(s, 'succeeded'); persist(s);
       s.releaseMedia?.(); s.releaseMedia = null;
     } catch (error) { return fail(s, error); }

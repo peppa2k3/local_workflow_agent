@@ -1,5 +1,5 @@
 importScripts('step-policy.js');
-const { stepError, retryConfig, completionTimeout, classify, stageFor } = StepPolicy;
+const { stepError, retryConfig, completionTimeout, classify, stageFor, hasResultCondition, UNVERIFIED_ACTIONS } = StepPolicy;
 const base = 'http://127.0.0.1:34719';
 const fileChoosers = new Map();
 const debuggerTabs = new Set();
@@ -26,7 +26,7 @@ async function identity() {
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
-  if (method === 'Page.fileChooserOpened' && source.tabId) {
+  if (method === 'Page.fileChooserOpened' && source.tabId && fileChoosers.has(source.tabId)) {
     fileChoosers.set(source.tabId, params);
   }
 });
@@ -119,21 +119,23 @@ async function waitForPage(job, step, notBefore = 0) {
 }
 
 // One probe of the completion condition; never throws for transient page replacement.
-const TRANSIENT_PAGE = /context|closed|Receiving end|message port|Could not establish|did not respond/i;
+const TRANSIENT_PAGE = /context|closed|Receiving end|message port|Could not establish|did not respond|No content script/i;
 async function probeCompletion(job, step) {
   try { return await pageMessage(job.tabId, { type: 'conditionStatus', condition: step.completion, token: step.token }); }
   catch (error) { if (!TRANSIENT_PAGE.test(error.message)) throw error; return { satisfied: false, reason: 'trang đang tải lại' }; }
 }
 
-async function waitForCompletion(job, step) {
+async function waitForCompletion(job, step, baseline) {
   const timeoutMs = completionTimeout(step);
   const deadline = Date.now() + timeoutMs;
   let reason = '';
+  let armed = !baseline?.satisfied;
   while (Date.now() < deadline) {
     await waitForPage(job, { navigationTimeoutMs: Math.max(1, deadline - Date.now()), settleMs: 0 });
     const result = await probeCompletion(job, step);
-    if (result.satisfied) return;
-    reason = result.reason || '';
+    if (result.satisfied && armed) return;
+    if (result.satisfied === false && result.matched !== undefined) armed = true;
+    reason = armed ? result.reason || '' : 'điều kiện đã có trước khi gửi thao tác';
     await sleepJob(job, 150);
   }
   throw stepError(`Completion condition timed out after ${timeoutMs} ms: ${step.completion.locator || step.completion.selector}${reason ? ` (${reason})` : ''}`, 'completion_timeout');
@@ -155,6 +157,7 @@ function preflight(step) {
 // One attempt. Sets job.dispatched as soon as an input that could have a side effect may have reached the page.
 async function attempt(job, step) {
   job.dispatched = false;
+  let baseline;
   if (step.action === 'closeTab') {
     await checkRunning(job, true);
     job.dispatched = true;
@@ -179,12 +182,23 @@ async function attempt(job, step) {
     job.actionUrl = (await chrome.tabs.get(job.tabId)).url || '';
     // Content-script actions can run up to the step budget; ready/probe messages keep the short default.
     const remaining = job.deadline ? Math.max(1000, job.deadline - Date.now()) : 600000;
+    if (UNVERIFIED_ACTIONS.has(step.action) && hasResultCondition(step)) baseline = await probeCompletion(job, step);
     if (step.action === 'click') {
-      const point = await pageMessage(job.tabId, { type: 'clickPoint', step, runId: job.runId }, remaining);
-      await checkRunning(job, true);
-      const started = Date.now();
-      job.dispatched = true;
-      await input(job.tabId, { kind: 'click', x: point.x, y: point.y });
+      const locateUntil = Date.now() + Math.min(step.timeoutMs || 10000, remaining);
+      let started;
+      for (;;) {
+        const timeoutMs = Math.max(1, locateUntil - Date.now());
+        const point = await pageMessage(job.tabId, { type: 'clickPoint', step: { ...step, timeoutMs }, runId: job.runId }, timeoutMs + 250);
+        try {
+          await input(job.tabId, { kind: 'click', clickId: point.clickId }, job, () => {
+            started = Date.now();
+            job.dispatched = true;
+          });
+          break;
+        } catch (error) {
+          if (error.type !== 'target_changed' || job.dispatched || Date.now() >= locateUntil) throw error;
+        }
+      }
       // Observe delayed navigation and tabs opened by the click in the worker,
       // which survives destruction of the old document.
       await sleepJob(job, 500);
@@ -197,15 +211,18 @@ async function attempt(job, step) {
         // A missing reply leaves dispatch unknown and must not trigger another upload.
         job.dispatched = error.dispatched ?? null;
         throw error;
+      } finally {
+        if (step.action === 'upload') await clearChooser(job.tabId).catch(() => {});
       }
       job.dispatched = true;
     }
   }
-  if (step.completion?.locator || step.completion?.selector) {
-    await waitForCompletion(job, step);
+  if (hasResultCondition(step)) {
+    await waitForCompletion(job, step, baseline);
     await checkRunning(job, true);
     return true;
   }
+  if (step.completion?.state === 'appearedThenHidden') await waitForCompletion(job, step);
   await checkRunning(job, true);
   return false;
 }
@@ -228,7 +245,7 @@ async function execute(job, step) {
       const failure = classify(error, step, job.dispatched);
       Object.assign(failure, { attempts });
       if (attempts > extra || !failure.retryable) throw Object.assign(error, { details: failure });
-      if (job.dispatched !== false && (step.completion?.locator || step.completion?.selector)) {
+      if (job.dispatched !== false && hasResultCondition(step)) {
         try {
           if ((await probeCompletion(job, step)).satisfied) return { attempts, confirmed: true, stage: stageFor(step, true) };
         } catch { /* Fall through to another attempt. */ }
@@ -300,7 +317,7 @@ async function poll() {
   finally { activeJob = null; polling = false; }
 }
 
-async function input(tabId, message) {
+async function input(tabId, message, job, markDispatched) {
   const target = { tabId };
   if (!debuggerTabs.has(tabId)) {
     const targets = await chrome.debugger.getTargets();
@@ -315,25 +332,39 @@ async function input(tabId, message) {
   }
   const command = (method, params) => chrome.debugger.sendCommand(target, method, params);
   if (message.kind === 'prepareUpload') {
-    fileChoosers.delete(tabId);
     await command('Page.enable', {});
     await command('Page.setInterceptFileChooserDialog', { enabled: true });
+    fileChoosers.set(tabId, null);
   } else if (message.kind === 'chooserStatus') {
-    return { ok: true, opened: fileChoosers.has(tabId) };
+    return { ok: true, opened: Boolean(fileChoosers.get(tabId)) };
   } else if (message.kind === 'cancelUpload') {
-    await command('Page.setInterceptFileChooserDialog', { enabled: false });
-    fileChoosers.delete(tabId);
+    await clearChooser(tabId);
   } else if (message.kind === 'wheel') {
     await command('Input.dispatchMouseEvent', {
       type: 'mouseWheel', x: message.x, y: message.y,
       deltaX: 0, deltaY: message.pixels
     });
   } else if (message.kind === 'click') {
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await command('Input.dispatchMouseEvent', {
-        type, x: message.x, y: message.y,
-        button: 'left', clickCount: 1
-      });
+    await checkRunning(job);
+    const point = message.clickId
+      ? await pageMessage(tabId, { type: 'validateClick', clickId: message.clickId }, 1500)
+      : message;
+    const mouse = type => command('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: 1 });
+    try {
+      if (job.abort.signal.aborted) throw abortError(job);
+      markDispatched();
+      try { await mouse('mousePressed'); }
+      finally { await mouse('mouseReleased'); }
+    } finally {
+      if (message.clickId) {
+        let result;
+        try { result = await pageMessage(tabId, { type: 'finishClick', clickId: message.clickId }, 1000); }
+        catch (error) {
+          // A successfully delivered click can navigate away before it replies.
+          if (!TRANSIENT_PAGE.test(error.message)) throw error;
+        }
+        if (result?.clicked === false) throw stepError('The browser did not deliver the click to the intended element', 'click_not_observed');
+      }
     }
   } else if (message.kind === 'text') {
     if (/\{\{\s*[a-zA-Z_][a-zA-Z0-9_]*\s*\}\}/.test(message.text)) throw new Error('Biến chưa được truy xuất. Khởi động lại node local-agent.js và kiểm tra giá trị biến trước khi chạy.');
@@ -346,36 +377,77 @@ async function input(tabId, message) {
     }
     await command('Input.insertText', { text: message.text });
   } else if (message.kind === 'upload') {
-    try {
-      const chooser = fileChoosers.get(tabId);
-      if (chooser && !chooser.backendNodeId) throw new Error('Chrome file chooser did not identify its file input');
-      if (chooser?.backendNodeId) {
-        await command('DOM.setFileInputFiles', {
-          backendNodeId: chooser.backendNodeId,
-          files: [message.filePath]
-        });
-      } else {
-        const document = await command('DOM.getDocument', { depth: 1 });
-        const result = await command('DOM.querySelector', {
-          nodeId: document.root.nodeId,
-          selector: message.selector
-        });
-        if (!result.nodeId) throw new Error('File input disappeared before upload');
-        await command('DOM.setFileInputFiles', {
-          nodeId: result.nodeId,
-          files: [message.filePath]
-        });
-      }
-    } finally {
-      await command('Page.setInterceptFileChooserDialog', { enabled: false });
-      fileChoosers.delete(tabId);
-    }
+    await selectFile(tabId, command, message, job, markDispatched);
   }
   return { ok: true };
 }
 
+async function clearChooser(tabId) {
+  if (fileChoosers.delete(tabId)) {
+    await chrome.debugger.sendCommand({ tabId }, 'Page.setInterceptFileChooserDialog', { enabled: false });
+  }
+}
+
+async function selectFile(tabId, command, message, job, markDispatched) {
+  const changed = () => stepError('File input changed before the file was sent', 'target_changed');
+  const chooser = fileChoosers.get(tabId);
+  let node;
+  if (chooser?.backendNodeId) node = { backendNodeId: chooser.backendNodeId };
+  else if (chooser || message.chooserOpened || !message.selector) throw changed();
+  else {
+    const { root } = await command('DOM.getDocument', { depth: 0 });
+    const { nodeId } = await command('DOM.querySelector', { nodeId: root.nodeId, selector: message.selector });
+    if (!nodeId) throw changed();
+    node = { nodeId };
+  }
+  let inputId, watchId;
+  const runOn = (objectId, fn, args = [], returnByValue = true) => command('Runtime.callFunctionOn', {
+    objectId, functionDeclaration: fn.toString(), arguments: args.map(value => ({ value })), returnByValue
+  });
+  try {
+    try { inputId = (await command('DOM.resolveNode', node)).object.objectId; }
+    catch (error) {
+      if (/node|context|document/i.test(error.message)) throw changed();
+      throw error;
+    }
+    const expected = message.filePath.split(/[\\/]/).pop();
+    const watch = await runOn(inputId, function (expected, selector) {
+      if (!this.isConnected || this.type !== 'file' || this.matches(':disabled') || (selector && !this.matches(selector))) return null;
+      const input = this;
+      const win = input.ownerDocument.defaultView;
+      const matchesFile = () => input.files?.length === 1 && input.files[0].name === expected;
+      const alreadySelected = matchesFile();
+      let observed = false;
+      const observe = event => { if (event.target === input && matchesFile()) observed = true; };
+      win.addEventListener('input', observe, true);
+      win.addEventListener('change', observe, true);
+      return {
+        selected: () => observed || (!alreadySelected && input.isConnected && matchesFile()),
+        dispose() {
+          win.removeEventListener('input', observe, true);
+          win.removeEventListener('change', observe, true);
+        }
+      };
+    }, [expected, chooser ? null : message.selector], false);
+    watchId = watch.result?.objectId;
+    if (!watchId) throw changed();
+    if (job.abort.signal.aborted) throw abortError(job);
+    markDispatched();
+    await command('DOM.setFileInputFiles', { objectId: inputId, files: [message.filePath] });
+    const checked = await runOn(watchId, function () { return this.selected(); });
+    if (checked.result?.value !== true) throw stepError('Chrome did not verify a new file selection', 'file_selection_unverified');
+  } finally {
+    if (watchId) {
+      await runOn(watchId, function () { this.dispose(); }).catch(() => {});
+      await command('Runtime.releaseObject', { objectId: watchId }).catch(() => {});
+    }
+    if (inputId) await command('Runtime.releaseObject', { objectId: inputId }).catch(() => {});
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!sender.tab) return;
+  let dispatched = false;
   (async () => {
     try {
       if (message.type === 'wake') { void poll(); return { ok: true }; }
@@ -387,11 +459,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message.type === 'input') {
         if (!activeJob || activeJob.finished || activeJob.token !== message.token || activeJob.runId !== message.runId || activeJob.tabId !== sender.tab.id) throw new Error('Stale or stopped action');
         if (message.kind !== 'cancelUpload') await checkRunning(activeJob);
-        return await input(sender.tab.id, message);
+        return await input(sender.tab.id, message, activeJob, () => { dispatched = true; });
       }
       return { ok: false, error: 'Unknown message' };
     } catch (error) {
-      return { ok: false, error: String(error.message || error) };
+      return { ok: false, error: String(error.message || error), errorType: error.type, dispatched };
     }
   })().then(sendResponse);
   return true;

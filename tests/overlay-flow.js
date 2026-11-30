@@ -29,7 +29,10 @@ const assert = require('node:assert/strict');
         else if (message.type === 'input' && message.kind === 'prepareUpload') callback({ ok: true });
         else if (message.type === 'input' && message.kind === 'chooserStatus') callback({ ok: true, opened: Boolean(window.uploadTriggerClicked) });
         else if (message.type === 'input' && message.kind === 'click') {
-          document.elementFromPoint(message.x, message.y).click(); callback({ ok: true });
+          window.bridgeMessage({ type: 'validateClick', clickId: message.clickId }, {}, point => {
+            if (point.ok) document.elementFromPoint(point.x, point.y).click();
+            window.bridgeMessage({ type: 'finishClick', clickId: message.clickId }, {}, () => callback(point));
+          });
         } else if (message.type === 'input' && message.kind === 'upload') {
           const input = document.querySelector('#modal-file');
           const files = new DataTransfer();

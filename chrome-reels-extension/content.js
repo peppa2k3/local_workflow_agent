@@ -9,6 +9,7 @@
   let cancelled = false;
   // True once an input that may have a side effect has been sent to the page; lets the worker decide if a retry is safe.
   let dispatched = false;
+  let pendingClick;
   let actionAbort = new AbortController();
   const checkCancelled = () => { if (cancelled) throw new Error('Stopped'); };
   let lastMutation = Date.now();
@@ -27,24 +28,33 @@
   });
 
   const normalize = value => String(value || '').replace(/\s+/g, ' ').trim();
+  const actionId = () => crypto.getRandomValues(new Uint32Array(4)).join('-');
   const visible = element => {
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
-    return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+    return element.isConnected && rect.width > 0 && rect.height > 0 && style.visibility === 'visible' &&
+      !element.closest('[inert]') && (element.checkVisibility?.({ opacityProperty: true }) ?? true);
   };
   const activeDialog = () => {
     const dialogs = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"]')].filter(visible);
     return dialogs.at(-1) || null;
   };
-  const receivesPointer = element => {
-    if (element.closest(':disabled, [aria-disabled="true"]') || getComputedStyle(element).pointerEvents === 'none') return false;
-    const rect = element.getBoundingClientRect();
-    const x = Math.floor(rect.left + rect.width / 2);
-    const y = Math.floor(rect.top + rect.height / 2);
-    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
+  const pointerEnabled = element => visible(element) && !element.closest(':disabled, [aria-disabled="true"]') &&
+    getComputedStyle(element).pointerEvents !== 'none';
+  const hits = (element, x, y) => {
     const top = document.elementFromPoint(x, y);
-    return Boolean(top && (element === top || element.contains(top)));
+    return top === element || Boolean(top && element.contains(top));
   };
+  const pointerPoint = element => {
+    if (!pointerEnabled(element)) return null;
+    const rect = element.getBoundingClientRect();
+    const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+    const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+    if (left >= right || top >= bottom) return null;
+    const x = Math.floor((left + right) / 2), y = Math.floor((top + bottom) / 2);
+    return hits(element, x, y) ? { x, y } : null;
+  };
+  const receivesPointer = element => Boolean(pointerPoint(element));
   const nameOf = element => normalize(element.getAttribute('aria-label') ||
     (element.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ') ||
     element.innerText || element.getAttribute('title'));
@@ -103,17 +113,15 @@
     return null;
   }
 
-  async function find(step, includeHidden = false, actionable = false, typing = false) {
-    const deadline = Date.now() + (step.timeoutMs || 10000);
+  async function find(step, includeHidden = false, actionable = false, typing = false, deadline = Date.now() + (step.timeoutMs || 10000)) {
     let matchCount = 0, ambiguity = null;
     while (Date.now() < deadline) {
       checkCancelled();
       const found = matches(step, includeHidden); matchCount = found.length;
       // An explicit index refers to the same visible match before and after
       // scrolling; filtering obscured elements must not silently shift it.
-      const candidates = step.index === undefined ? found.filter(element => !actionable || receivesPointer(element)) : found;
       let target = null;
-      try { target = selectMatch(step, candidates, typing); ambiguity = null; }
+      try { target = selectMatch(step, found, typing); ambiguity = null; }
       catch (error) {
         // A list can briefly hold two matches while the page renders; keep polling until the timeout.
         if (!/^Locator matches/.test(error.message)) throw error;
@@ -181,45 +189,73 @@
     document.addEventListener('keydown', keydown, true);
   }
 
-  async function clickElement(step) {
-    const point = await clickPoint(step);
-    dispatched = true;
-    const response = await send({ type: 'input', kind: 'click', ...point, runId: currentRunId });
-    if (!response?.ok) throw new Error(response?.error || 'Click failed');
+  async function clickElement(step, deadline = Date.now() + (step.timeoutMs || 10000)) {
+    while (Date.now() < deadline) {
+      const { clickId } = await clickPoint(step, deadline);
+      const element = pendingClick.element;
+      const response = await send({ type: 'input', kind: 'click', clickId });
+      dispatched ||= response?.dispatched !== false;
+      if (response?.ok) return element;
+      if (response?.errorType !== 'target_changed' || response.dispatched !== false) {
+        throw Object.assign(new Error(response?.error || 'Click failed'), { type: response?.errorType });
+      }
+    }
+    throw Object.assign(new Error('Click target kept changing before dispatch'), { type: 'target_changed' });
   }
 
-  async function clickPoint(step) {
-    let element = await find(step);
-    element.scrollIntoView({ block: 'center', inline: 'center' });
-    await sleep(200);
-    element = await find(step, false, true);
-    const rect = element.getBoundingClientRect();
-    if (!rect.width || !rect.height) throw new Error('Element is not visible');
-    return {
-      x: Math.floor(rect.left + rect.width / 2),
-      y: Math.floor(rect.top + rect.height / 2)
-    };
+  function sameClickTarget({ step, element }) {
+    const found = matches(step);
+    return (step.index === undefined ? (found.length === 1 && found[0]) : found[step.index]) === element;
+  }
+
+  async function clickPoint(step, deadline = Date.now() + (step.timeoutMs || 10000)) {
+    let scrolled;
+    while (Date.now() < deadline) {
+      const element = await find(step, false, false, false, deadline);
+      if (scrolled !== element) {
+        element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        scrolled = element;
+      }
+      const point = pointerPoint(element);
+      await sleep(60);
+      const current = pointerPoint(element);
+      if (!current || point?.x !== current.x || point.y !== current.y || !sameClickTarget({ step, element })) continue;
+      const clickId = actionId();
+      pendingClick = { clickId, step, element, ...current };
+      return { clickId };
+    }
+    throw Object.assign(new Error(`Click target is moving, blocked or disabled: ${step.locator || step.selector}`), { type: 'element_not_actionable' });
+  }
+
+  // CDP mouse events are routed by coordinates. Block them if hit-testing or
+  // the locator changes again between validation and the browser's dispatch.
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    window.addEventListener(type, event => {
+      const pending = pendingClick;
+      if (!pending?.armedUntil || Date.now() > pending.armedUntil || !event.isTrusted || event.button !== 0 ||
+          event.clientX !== pending.x || event.clientY !== pending.y) return;
+      if (pending.blocked || cancelled || !pointerEnabled(pending.element) || !hits(pending.element, pending.x, pending.y) ||
+          !pending.element.contains(event.target) || !sameClickTarget(pending)) {
+        pending.blocked = true;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      } else if (type === 'click') {
+        pending.clicked = true;
+      }
+    }, true);
   }
 
   function fileInputFor(element) {
-    if (element instanceof HTMLInputElement && element.type === 'file') return element;
-    if (element?.control instanceof HTMLInputElement && element.control.type === 'file') return element.control;
-    const dialog = activeDialog();
-    const modalInputs = dialog ? [...dialog.querySelectorAll('input[type="file"]')] : [];
-    if (dialog && !dialog.contains(element) && modalInputs.length === 1) return modalInputs[0];
-    const referenced = element?.getAttribute('for');
-    if (referenced) {
-      const input = document.getElementById(referenced);
-      if (input instanceof HTMLInputElement && input.type === 'file') return input;
+    const isFile = node => node instanceof HTMLInputElement && node.type === 'file' && !node.matches(':disabled');
+    if (element instanceof HTMLInputElement && element.type === 'file') return isFile(element) ? element : null;
+    if (isFile(element?.control)) return element.control;
+    const scopes = element ? [element, activeDialog()] : [activeDialog(), document];
+    for (const scope of scopes) {
+      if (!scope) continue;
+      const inputs = [...scope.querySelectorAll('input[type="file"]')].filter(isFile);
+      if (inputs.length) return inputs.length === 1 ? inputs[0] : null;
     }
-    for (let parent = element, depth = 0; parent && depth < 4; parent = parent.parentElement, depth++) {
-      const input = parent.querySelector('input[type="file"]');
-      if (input) return input;
-    }
-    if (modalInputs.length === 1) return modalInputs[0];
-    const inputs = [...document.querySelectorAll('input[type="file"]')];
-    if (inputs.length === 1) return inputs[0];
-    throw new Error(`Cannot identify file input (${inputs.length} found). Pick the upload button in the open dialog, or select its input[type=file].`);
+    return null;
   }
 
   async function fillDateTime(step) {
@@ -292,9 +328,9 @@
     const clickTarget = element || target;
     clickTarget.scrollIntoView({ block: 'center', inline: 'center' });
     await sleep(200);
-    if (!receivesPointer(clickTarget)) throw new Error('Vùng nhập đang bị che hoặc không thể click');
-    const rect = clickTarget.getBoundingClientRect();
-    const clicked = await send({ type: 'input', kind: 'click', x: Math.floor(rect.left + rect.width / 2), y: Math.floor(rect.top + rect.height / 2) });
+    const point = pointerPoint(clickTarget);
+    if (!point) throw new Error('Vùng nhập đang bị che hoặc không thể click');
+    const clicked = await send({ type: 'input', kind: 'click', ...point });
     if (!clicked?.ok) throw new Error(clicked?.error || 'Click input failed');
     const deadline = Date.now() + (step.timeoutMs ?? 10000);
     while (Date.now() < deadline) {
@@ -325,64 +361,64 @@
   }
 
   async function upload(step) {
+    const deadline = Date.now() + (step.timeoutMs || 10000);
     const hasLocator = Boolean(step.locator || step.selector);
-    const target = hasLocator ? await find(step, ['css', 'xpath'].includes(step.locatorType || 'css')) : null;
-    const isFileInput = target instanceof HTMLInputElement && target.type === 'file';
-    let input = null;
+    const includeHidden = ['css', 'xpath'].includes(step.locatorType || 'css');
+    const locate = () => hasLocator ? find(step, includeHidden, false, false, deadline) : null;
+    let target = await locate();
     let prepared = false;
-    let marker = '';
+    const initialDialog = activeDialog();
     const existingInputs = new Set(document.querySelectorAll('input[type="file"]'));
     try {
-      if (target && !isFileInput) {
+      if (target && !(target instanceof HTMLInputElement && target.type === 'file')) {
         const ready = await send({ type: 'input', kind: 'prepareUpload' });
         if (!ready?.ok) throw new Error(ready?.error || 'Cannot prepare file chooser');
         prepared = true;
-        await clickElement(step);
+        target = await clickElement(step, deadline);
       }
 
-      const deadline = Date.now() + (step.timeoutMs || 10000);
-      let chooserOpened = false;
+      // A chooser's CDP node is authoritative. For custom dialogs that expose an
+      // input without opening a chooser, only accept an input tied to this trigger.
       while (Date.now() < deadline) {
         checkCancelled();
-        if (prepared) {
-          const status = await send({ type: 'input', kind: 'chooserStatus' });
-          if (!status?.ok) throw new Error(status?.error || 'Cannot check file chooser');
-          if (status?.opened) { chooserOpened = true; break; }
+        const status = prepared ? await send({ type: 'input', kind: 'chooserStatus' }) : null;
+        if (prepared && !status?.ok) throw new Error(status?.error || 'Cannot check file chooser');
+        if (!prepared) target = await locate();
+        let input = status?.opened ? null : fileInputFor(target);
+        const dialog = activeDialog();
+        if (prepared && input && existingInputs.has(input) && !target?.contains(input) &&
+            target?.control !== input && (dialog === initialDialog || !dialog?.contains(input))) input = null;
+        if (!status?.opened && !input) {
+          await sleep(100);
+          continue;
         }
-        try { input = fileInputFor(target); } catch { /* The dialog may still be rendering. */ }
-        if (input) {
-          const dialog = activeDialog();
-          const isNewOrRelated = !existingInputs.has(input) || dialog?.contains(input) ||
-            target?.contains(input) || target?.control === input;
-          if (!prepared || isNewOrRelated) break;
+        const marker = input ? actionId() : null;
+        input?.setAttribute('data-local-agent-upload-id', marker);
+        let response;
+        try {
+          if (step.completion?.state === 'appearedThenHidden') watchUpload(step.completion, step.token);
+          response = await send({
+            type: 'input', kind: 'upload', filePath: step.filePath, chooserOpened: Boolean(status?.opened),
+            selector: marker ? `[data-local-agent-upload-id="${marker}"]` : undefined
+          });
+        } finally {
+          input?.removeAttribute('data-local-agent-upload-id');
         }
-        await sleep(100);
+        dispatched ||= response?.dispatched !== false;
+        if (response?.ok) {
+          await sleep(step.waitAfterMs ?? 500);
+          return;
+        }
+        // The trigger may have run, but this particular file assignment did not.
+        // Re-resolve the input in the open UI without clicking the trigger again.
+        if (!status?.opened && response?.errorType === 'target_changed' && response.dispatched === false) {
+          await sleep(100);
+          continue;
+        }
+        throw Object.assign(new Error(response?.error || 'Upload failed'), { type: response?.errorType });
       }
-      if (prepared && !chooserOpened && input && existingInputs.has(input) &&
-          !activeDialog()?.contains(input) && !target?.contains(input) && target?.control !== input) {
-        throw new Error('Upload click did not open a file chooser or reveal a related file input');
-      }
-      if (!chooserOpened && !input) throw new Error('No file chooser or input[type=file] appeared after the upload click');
-      if (input) {
-        marker = `upload-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        input.setAttribute('data-local-agent-upload-id', marker);
-      }
-      if (step.completion?.state === 'appearedThenHidden') watchUpload(step.completion, step.token);
-      dispatched = true;
-      const response = await send({
-        type: 'input', kind: 'upload', filePath: step.filePath,
-        selector: marker ? `[data-local-agent-upload-id="${marker}"]` : undefined
-      });
-      if (!response?.ok) throw new Error(response?.error || 'Upload failed');
-      if (input) {
-        const expected = step.filePath.split(/[\\/]/).pop();
-        const verifyUntil = Date.now() + 2000;
-        while (Date.now() < verifyUntil && input.files?.[0]?.name !== expected) await sleep(100);
-        if (input.files?.[0]?.name !== expected) throw new Error('File was not selected by the page');
-      }
-      await sleep(step.waitAfterMs ?? 500);
+      throw Object.assign(new Error('No usable file input or chooser found before upload timeout'), { type: 'element_not_actionable' });
     } finally {
-      if (marker) input?.removeAttribute('data-local-agent-upload-id');
       if (prepared) await send({ type: 'input', kind: 'cancelUpload' });
     }
   }
@@ -472,6 +508,23 @@
     }
     if (message.type === 'ready') {
       respond({ ok: true, readyState: document.readyState, href: location.href, quietForMs: Date.now() - lastMutation });
+      return;
+    }
+    if (message.type === 'validateClick' || message.type === 'finishClick') {
+      const pending = pendingClick;
+      if (message.type === 'finishClick') {
+        if (pending?.clickId === message.clickId) pendingClick = null;
+        respond({ ok: true, clicked: pending?.clickId === message.clickId ? pending.clicked === true : null });
+        return;
+      }
+      const point = pending?.clickId === message.clickId && !cancelled && sameClickTarget(pending) && pointerPoint(pending.element);
+      if (!point || point.x !== pending.x || point.y !== pending.y) {
+        if (pending?.clickId === message.clickId) pendingClick = null;
+        respond({ ok: false, error: 'Click target changed before dispatch', errorType: 'target_changed', dispatched: false });
+        return;
+      }
+      pending.armedUntil = Date.now() + 1500;
+      respond({ ok: true, ...point });
       return;
     }
     if (message.type === 'startPicker') {

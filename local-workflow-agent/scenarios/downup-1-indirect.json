@@ -33,7 +33,13 @@
       "role": "button",
       "locator": "Tạo thước phim",
       "timeoutMs": 5000,
-      "label": "Click Tạo thước fim"
+      "label": "Click Tạo thước fim",
+      "completion": {
+        "locatorType": "role",
+        "role": "button",
+        "locator": "Tải video lên cho Thước phim",
+        "state": "enabled"
+      }
     },
     {
       "action": "wait",
@@ -79,7 +85,13 @@
       "role": "button",
       "locator": "Tiếp",
       "timeoutMs": 5000,
-      "label": "Click Tiếp 1"
+      "label": "Click Tiếp 1",
+      "completion": {
+        "locatorType": "role",
+        "role": "button",
+        "locator": "Đăng",
+        "state": "enabled"
+      }
     },
     {
       "action": "wait",
@@ -102,11 +114,6 @@
       "role": "button",
       "locator": "Đăng",
       "timeoutMs": 30000,
-      "completion": {
-        "locatorType": "label",
-        "locator": "Mô tả thước phim của bạn...",
-        "state": "visible"
-      },
       "label": "Đăng"
     }
   ],

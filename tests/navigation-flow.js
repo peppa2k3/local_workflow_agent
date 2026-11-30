@@ -35,7 +35,8 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
       <script>window.richEvents=[];document.getElementById('rich').addEventListener('input',e=>richEvents.push({type:e.type,trusted:e.isTrusted}));</script>
       <input id="date" type="date"><input id="time" type="time"><input id="date-text" aria-label="Date text">
       <input id="limited-date" type="date" min="2026-10-01"><input id="readonly-date" type="date" readonly>
-      <input id="file" type="file" hidden><button id="upload" onclick="document.getElementById('file').click()">Upload</button>
+      <input id="file" type="file" hidden onchange="document.getElementById('file-ready').hidden=false">
+      <button id="upload" onclick="document.getElementById('file').click()">Upload</button><span id="file-ready" hidden>File ready</span>
       <script>window.dateEvents=[];document.getElementById('date').addEventListener('input',e=>dateEvents.push(e.type));document.getElementById('date').addEventListener('change',e=>dateEvents.push(e.type));</script>
       <button id="noop">No operation</button>
       <button class="indexed-click" disabled>Unavailable first match</button><button class="indexed-click" onclick="window.indexedClicked=true">Available second match</button>
@@ -91,7 +92,11 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
       scripting: { executeScript: async ({ target }) => { await tabs.get(target.tabId).page.addScriptTag({ content }); } },
       debugger: {
         onEvent: { addListener(listener) { debuggerListener = listener; } }, getTargets: async () => { debuggerQueries++; return [...tabs.keys()].map(tabId => ({ tabId, attached: true })); },
-        sendCommand: async (target, method, params) => tabs.get(target.tabId).cdp.send(method, params)
+        sendCommand: async (target, method, params) => {
+          const tab = tabs.get(target.tabId);
+          await tab.beforeCommand?.(method, params);
+          return tab.cdp.send(method, params);
+        }
       }
     };
     const context = vm.createContext({
@@ -120,7 +125,26 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
     await execute(job, { action: 'type', selector: '#text', text: 'Ready' });
     assert.equal(await tabs.get(job.tabId).page.locator('#text').inputValue(), 'Ready');
     const typingPage = tabs.get(job.tabId).page;
+    const typingTab = tabs.get(job.tabId);
     const store = createScenarioStore(temp);
+    await assert.rejects(execute(job, { action: 'click', selector: '.indexed-click', timeoutMs: 400 }),
+      error => error.details.type === 'element_ambiguous' && error.details.dispatched === false);
+    assert.equal(await typingPage.evaluate(() => window.indexedClicked), undefined);
+    typingTab.beforeCommand = async (method, params) => {
+      if (method !== 'Input.dispatchMouseEvent' || params.type !== 'mousePressed') return;
+      typingTab.beforeCommand = null;
+      await typingPage.evaluate(() => {
+        const button = document.getElementById('noop');
+        const other = button.cloneNode(true);
+        other.id = 'different-button';
+        other.onclick = () => { window.wrongButtonClicked = true; };
+        button.replaceWith(other);
+      });
+    };
+    await assert.rejects(execute(job, { action: 'click', selector: '#noop', retry: { attempts: 2 } }),
+      error => error.details.type === 'click_not_observed' && error.details.unverified);
+    assert.equal(await typingPage.evaluate(() => window.wrongButtonClicked), undefined);
+    await typingPage.locator('#different-button').evaluate(button => { button.id = 'noop'; });
     await execute(job, {action: 'click', selector: '.indexed-click', index: 1, timeoutMs: 1000});
     assert(await typingPage.evaluate(() => indexedClicked), 'actionability filtering must not shift a saved visible-match index');
     const persistentSteps = store.prepare({steps: [
@@ -209,17 +233,18 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
     pipeline.start('Profile 1', { steps: [
       { action: 'downloadVideo', url: base + '/video', directory: temp },
       { action: 'openUrl', url: base + '/start' },
-      { action: 'upload', selector: '#upload', filePath: '{{download_file_path}}', waitAfterMs: 0 },
+      { action: 'upload', selector: '#upload', filePath: '{{download_file_path}}', waitAfterMs: 0,
+        completion: { selector: '#file-ready', state: 'visible', stage: 'uploaded' } },
       { action: 'type', selector: '#text', text: '{{download_title}}', clear: true }
     ] });
-    assert.equal(pipeline.next(session).step, null);
+    assert.equal(pipeline.next(session, 1).step, null);
     completeDownload({ title: 'Tên clip mới tải', filePath: uploadFile, name: 'upload.txt', id: 'fixture', verified: true });
     await new Promise(resolve => setImmediate(resolve));
     while (pipeline.status('Profile 1').running) {
-      const dispatched = pipeline.next(session);
+      const dispatched = pipeline.next(session, 1);
       assert(dispatched.step);
-      await execute(job, dispatched.step);
-      pipeline.result(session, { runId: dispatched.runId, id: dispatched.step.id, ok: true, tabId: job.tabId });
+      const outcome = await execute(job, dispatched.step);
+      pipeline.result(session, { ...outcome, runId: dispatched.runId, id: dispatched.step.id, token: dispatched.step.token, ok: true, tabId: job.tabId });
     }
     assert.equal(await tabs.get(job.tabId).page.locator('#file').evaluate(input => input.files[0].name), 'upload.txt');
     assert.equal(await tabs.get(job.tabId).page.locator('#text').inputValue(), 'Tên clip mới tải');
@@ -230,7 +255,7 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
     pipeline.start('Profile 1', { steps: [
       { action: 'openUrl', url: base + '/start' },
       { action: 'openUrl', url: base + '/start' },
-      { action: 'click', selector: '#noop' },
+      { action: 'click', selector: '#noop', completion: { selector: '#persistent-result' } },
       { action: 'closeTab', closeTabId: preservedTabId },
       { action: 'closeTab' }
     ] });
@@ -243,7 +268,7 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
     }
     // A click can transfer execution to another tab. Only openUrl tabs are eligible to close.
     const click = pipeline.next(session);
-    pipeline.result(session, { runId: click.runId, id: click.step.id, ok: true, tabId: preservedTabId });
+    pipeline.result(session, { runId: click.runId, id: click.step.id, ok: true, confirmed: true, tabId: preservedTabId });
     for (const tabId of opened.reverse()) {
       const next = pipeline.next(session);
       assert.equal(next.step.closeTabId, tabId);
@@ -266,6 +291,33 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
     assert.equal(pipeline.status('Profile 1').state, 'succeeded');
     // Return to the original page for the remaining existing checks.
     job.tabId = [...tabs.values()].find(tab => tab.page === targetPage).id;
+    const uploadTab = tabs.get(job.tabId);
+    let uploadCommands = 0;
+    let queries = 0;
+    uploadTab.beforeCommand = async method => {
+      if (method === 'DOM.setFileInputFiles') uploadCommands++;
+      if (method !== 'DOM.querySelector' || ++queries !== 1) return;
+      await targetPage.evaluate(() => {
+        const previous = document.getElementById('file');
+        const replacement = previous.cloneNode();
+        replacement.value = '';
+        replacement.removeAttribute('data-local-agent-upload-id');
+        replacement.addEventListener('change', () => {
+          replacement.value = '';
+          const result = document.createElement('span');
+          result.id = 'spa-file-ready'; result.textContent = 'File accepted';
+          replacement.replaceWith(replacement.cloneNode());
+          document.body.append(result);
+        }, { once: true });
+        previous.replaceWith(replacement);
+      });
+    };
+    const retargetedUpload = await execute(job, { action: 'upload', selector: '#file', filePath: uploadFile, waitAfterMs: 0,
+      completion: { selector: '#spa-file-ready', state: 'visible', stage: 'uploaded' } });
+    uploadTab.beforeCommand = null;
+    assert.equal(queries, 2, 'file input was located again after replacement');
+    assert.equal(uploadCommands, 1, 'the file was assigned only once');
+    assert.equal(retargetedUpload.confirmed, true, 'confirmation survives the SPA clearing and replacing the file input');
 
     await targetPage.evaluate(() => {
       const input = document.querySelector('#file');
@@ -279,12 +331,12 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
     });
     const uploadResult = await execute(job, { action: 'upload', selector: '#file', filePath: uploadFile, waitAfterMs: 0,
       token: 'upload-test', completion: { selector: '#upload-progress', state: 'appearedThenHidden', timeoutMs: 5000, stage: 'uploaded' } });
-    assert.equal(uploadResult.confirmed, true);
+    assert.equal(uploadResult.confirmed, false, 'a disappearing progress bar is not evidence of upload success');
     assert.equal(await targetPage.evaluate(() => window.uploadFinished), true);
     await assert.rejects(execute(job, { action: 'upload', selector: '#file', filePath: uploadFile, waitAfterMs: 0,
       token: 'upload-no-progress', completion: { selector: '#never-shown', state: 'appearedThenHidden', timeoutMs: 1000, stage: 'uploaded' } }),
       error => error.details.unverified && error.details.dispatched);
-    await execute(job, { action: 'click', selector: '#noop', completion: { locator: '#spinner', state: 'hidden' }, navigationTimeoutMs: 1000 });
+    await assert.rejects(execute(job, { action: 'click', selector: '#noop', completion: { locator: '#spinner', state: 'hidden' }, navigationTimeoutMs: 1000 }), /Completion condition timed out/);
     await assert.rejects(execute(job, { action: 'click', selector: '#noop', completion: { locator: '#missing' }, navigationTimeoutMs: 250 }), /Completion condition timed out/);
     await execute(job, { action: 'click', selector: '#delayed', completion: { locator: '#arrived' }, navigationTimeoutMs: 5000 });
     assert.equal(tabs.get(job.tabId).page.url(), base + '/delayed-result', 'completion survives delayed document replacement');
