@@ -42,7 +42,8 @@ function validateStep(step, uploadPath = '') {
       if (step[key] !== undefined && !Number.isFinite(step[key])) throw new Error(`Invalid ${key}`);
       continue;
     }
-    if (step[key] !== undefined && (!Number.isFinite(step[key]) || step[key] < 0 || step[key] > 300000)) throw new Error(`Invalid ${key}`);
+    const max = key === 'timeoutMs' ? 3600000 : 300000;
+    if (step[key] !== undefined && (!Number.isFinite(step[key]) || step[key] < 0 || step[key] > max)) throw new Error(`Invalid ${key}`);
   }
   if (step.clear === 'true' || step.clear === 'false') step.clear = step.clear === 'true';
   if (step.index !== undefined && !Number.isInteger(step.index)) throw new Error('index must be a nonnegative integer (0-based)');
@@ -77,7 +78,7 @@ function validateStep(step, uploadPath = '') {
     if (completion.state === 'appearedThenHidden' && step.action !== 'upload') throw new Error('appearedThenHidden requires upload');
     if (completion.state && !['visible', 'hidden', 'enabled', 'appearedThenHidden'].includes(completion.state)) throw new Error('Invalid completion state');
     if (typeof completion.timeoutMs === 'string' && completion.timeoutMs.trim() !== '') completion.timeoutMs = Number(completion.timeoutMs);
-    // Unlike other waits (max 5 min), a completion wait may cover a large upload: up to 1 hour.
+    // Completion waits may cover a large upload: up to 1 hour.
     if (completion.timeoutMs !== undefined && (!Number.isFinite(completion.timeoutMs) || completion.timeoutMs < 1000 || completion.timeoutMs > 3600000)) throw new Error('completion.timeoutMs must be 1000–3600000');
     if (completion.stage !== undefined && !completionStages.includes(completion.stage)) throw new Error(`completion.stage must be one of: ${completionStages.join(', ')}`);
     // The dashboard may leave an unfinished condition with only type/state. Old scenarios keep running

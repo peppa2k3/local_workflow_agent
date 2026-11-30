@@ -7,6 +7,10 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-features-'));
 try {
   const store = createScenarioStore(temp);
+  assert.equal(store.prepare({steps: [{action: 'waitFor', selector: '#ready', timeoutMs: 720000}]}).steps[0].timeoutMs, 720000);
+  assert.equal(store.prepareStep({action: 'click', selector: '#ready', timeoutMs: '3600000'}).timeoutMs, 3600000);
+  assert.throws(() => store.prepareStep({action: 'click', selector: '#ready', timeoutMs: 3600001}), /Invalid timeoutMs/);
+  assert.throws(() => store.prepareStep({action: 'click', selector: '#ready', navigationTimeoutMs: 300001}), /Invalid navigationTimeoutMs/);
   const scenario = { name: 'Schedule', variables: { day: '2026-10-18', hour: '09:30', delay: 25, caption: 'Ngày {{day}}', target: '#schedule' }, steps: [
     { action: 'setDate', selector: '{{target}}', value: '{{day}}' },
     { action: 'setTime', locatorType: 'css', locator: '#time', value: '{{hour}}' },

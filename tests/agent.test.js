@@ -38,7 +38,7 @@ test('validateStep: new completion fields need a locator, are range-checked', ()
   assert.throws(() => prep({ action: 'click', locator: 'a', completion: { locator: 'b', timeoutMs: 3600001 } }), /timeoutMs/);
   assert.throws(() => prep({ action: 'click', locator: 'a', completion: { locator: 'b', stage: 'nope' } }), /stage/);
   assert.equal(prep({ action: 'click', locator: 'a', completion: { locator: 'b', timeoutMs: '900000', stage: 'published' } }).completion.timeoutMs, 900000);
-  assert.throws(() => prep({ action: 'click', locator: 'a', timeoutMs: 400000 }), /Invalid timeoutMs/);
+  assert.throws(() => prep({ action: 'click', locator: 'a', timeoutMs: 3600001 }), /Invalid timeoutMs/);
   assert.throws(() => prep({ action: 'click', locator: 'a', retry: { attempts: 6 } }), /retry.attempts/);
   assert.throws(() => prep({ action: 'click', locator: 'a', onError: 'ignore' }), /onError/);
 });
