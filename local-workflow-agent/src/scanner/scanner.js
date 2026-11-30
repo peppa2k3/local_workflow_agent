@@ -52,7 +52,7 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
     try { const value = fn(); db.exec('COMMIT'); return value; }
     catch (e) { db.exec('ROLLBACK'); throw e; }
   }
-  const quotaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
+  const quotaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
   function currentQuota() {
     const day = quotaDate.format(Date.now());
     const quota = get('quota');
