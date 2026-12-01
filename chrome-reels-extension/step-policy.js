@@ -24,7 +24,7 @@
   function retryConfig(step) {
     const retry = step?.retry && typeof step.retry === 'object' ? step.retry : {};
     // Default 0 extra attempts: scenarios without `retry` behave exactly as before.
-    return { attempts: clamp(retry.attempts, 0, 5, 0), delayMs: clamp(retry.delayMs, 0, 60000, 1000) };
+    return { attempts: clamp(retry.attempts, 0, 5, 0), delayMs: clamp(retry.delayMs, 0, 720000, 1000) };
   }
 
   // Legacy behaviour: the completion wait used navigationTimeoutMs (default 30 s).

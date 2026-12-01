@@ -18,7 +18,7 @@ function stepTimeouts(step) {
 }
 function stepRetry(step) {
   const retry = step.retry && typeof step.retry === 'object' ? step.retry : {};
-  return { attempts: Math.min(5, Math.max(0, Math.trunc(Number(retry.attempts)) || 0)), delayMs: Math.min(60000, Math.max(0, Number(retry.delayMs ?? 1000) || 0)) };
+  return { attempts: Math.min(5, Math.max(0, Math.trunc(Number(retry.attempts)) || 0)), delayMs: Math.min(720000, Math.max(0, Number(retry.delayMs ?? 1000) || 0)) };
 }
 // Single source of truth for how long the agent waits for the extension. The extension receives it as
 // `budgetMs` and stops itself 10 s earlier, so the two layers cannot disagree about the deadline.
@@ -42,7 +42,7 @@ function validateStep(step, uploadPath = '') {
       if (step[key] !== undefined && !Number.isFinite(step[key])) throw new Error(`Invalid ${key}`);
       continue;
     }
-    const max = key === 'timeoutMs' ? 3600000 : 300000;
+    const max = { timeoutMs: 3600000, times: 300000, index: 300000 }[key] ?? 720000;
     if (step[key] !== undefined && (!Number.isFinite(step[key]) || step[key] < 0 || step[key] > max)) throw new Error(`Invalid ${key}`);
   }
   if (step.clear === 'true' || step.clear === 'false') step.clear = step.clear === 'true';
@@ -65,7 +65,7 @@ function validateStep(step, uploadPath = '') {
   if (step.onError !== undefined && !['stop', 'continue'].includes(step.onError)) throw new Error('Invalid onError (stop | continue)');
   if (step.retry !== undefined) {
     if (!step.retry || typeof step.retry !== 'object' || Array.isArray(step.retry)) throw new Error('retry must be an object { attempts, delayMs }');
-    for (const [key, max] of [['attempts', 5], ['delayMs', 60000]]) {
+    for (const [key, max] of [['attempts', 5], ['delayMs', 720000]]) {
       if (typeof step.retry[key] === 'string' && step.retry[key].trim() !== '') step.retry[key] = Number(step.retry[key]);
       const value = step.retry[key];
       if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > max || (key === 'attempts' && !Number.isInteger(value)))) throw new Error(`Invalid retry.${key} (0–${max})`);
