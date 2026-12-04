@@ -197,6 +197,9 @@ const protocol = require('../local-workflow-agent/shared/remote-protocol');
     assert.equal(scanner.status().quota.used,0);
     await scanner.audit([ids[0]]);
     assert.equal(scanner.status().quota.used,1);
+    assert.equal(scanner.resetQuota().quota.used,0);
+    await scanner.close(); scanner = createScanner(opts);
+    assert.equal(scanner.status().quota.used,0);
     await run(binary('ffmpeg','FFMPEG_PATH'),['-v','error','-f','lavfi','-i','color=c=blue:s=160x128:r=10:d=1',
       '-f','lavfi','-i','sine=duration=1','-metadata:s:a:0','language=vie','-shortest',fixture]);
     const json = path.join(dir,'fixture.json');

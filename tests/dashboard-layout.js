@@ -23,7 +23,9 @@ const { chromium } = require('playwright');
         }
         return route.fulfill({ json:settings });
       }
-      if (url === '/api/scanner/status') return route.fulfill({ json:{ rows:[], config:settings.config } });
+      if (url === '/api/scanner/status') return route.fulfill({ json:{ rows:[], config:settings.config, quota:{used: 3} } });
+      if (url === '/api/scanner/quota/reset' && route.request().method() === 'POST')
+        return route.fulfill({ json:{ rows:[], config:settings.config, quota:{used: 0} } });
       const file = pages[url] || ({ '/scanner.js':'scanner.js', '/remote.css':'remote.css' })[url];
       if (!file) return route.fulfill({ status:404 });
       // Other screens have dedicated behavior tests. Inspect their rendered layout here.
@@ -45,6 +47,9 @@ const { chromium } = require('playwright');
     }
     await page.goto('http://workspace.test/scanner');
     await page.locator('#config button:enabled').waitFor();
+    await page.locator('#state').getByText(/3\/80/).waitFor();
+    await page.locator('#resetQuota').click();
+    await page.locator('#state').getByText(/0\/80/).waitFor();
     assert.equal(await page.locator('#config .editor-fields').evaluate(el => getComputedStyle(el).display),'grid');
     const columnCount = await page.locator('.scanner-thresholds').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
     assert(columnCount >= 2, 'desktop thresholds must use the available columns');

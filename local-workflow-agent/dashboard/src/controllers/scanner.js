@@ -1,6 +1,6 @@
 import { api } from "../scanner-api.js";
 const $ = id => document.getElementById(id);
-let enabled = false, refreshing = false, signature;
+let enabled = false, refreshing = false, resettingQuota = false, signature;
 async function action(fn, notify = true) {
   try { await fn(); } catch (e) { $('feedback').textContent = e.message; if (notify) window.toast.error(e.message); }
 }
@@ -129,18 +129,22 @@ async function manageResults(ids, operation) {
     window.toast.success($('feedback').textContent);
   } finally { editing = false; updateSelection(); }
 }
+function renderStatus(s) {
+    enabled = s.enabled;
+    $('toggle').disabled = false;
+    $('resetQuota').disabled = resettingQuota;
+    $('toggle').classList.toggle('danger', enabled);
+    $('toggle').textContent = enabled ? 'Tắt quét' : 'Bật quét';
+    $('state').textContent = [s.scanning ? 'Đang quét' : enabled ? 'Đang chờ quét' : 'Đã tắt', s.error, s.syncError,
+      'Yêu cầu API đã dùng: ' + (s.quota?.used || 0) + '/' + (s.config?.requestsPerDay ?? '?')].filter(Boolean).join(' · ');
+}
 async function refresh() {
   if (refreshing || document.hidden) return;
   refreshing = true;
   try {
     const requestedRevision = revision;
     const s = await api('status');
-    enabled = s.enabled;
-    $('toggle').disabled = false;
-    $('toggle').classList.toggle('danger', enabled);
-    $('toggle').textContent = enabled ? 'Tắt quét' : 'Bật quét';
-    $('state').textContent = [s.scanning ? 'Đang quét' : enabled ? 'Đang chờ quét' : 'Đã tắt', s.error, s.syncError,
-      'Yêu cầu API đã dùng: ' + (s.quota?.used || 0) + '/' + (s.config?.requestsPerDay ?? '?')].filter(Boolean).join(' · ');
+    if (!resettingQuota && requestedRevision === revision) renderStatus(s);
     if (requestedRevision === revision) updateResults(s.rows);
   } finally { refreshing = false; }
 }
@@ -316,5 +320,18 @@ $('export').onclick = () => action(async () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 $('toggle').onclick = () => action(async () => { await api('toggle',{enabled:!enabled}); await refresh(); });
+$('resetQuota').onclick = () => action(async () => {
+  resettingQuota = true;
+  $('resetQuota').disabled = true;
+  try {
+    const status = await api('quota/reset', {});
+    revision++;
+    renderStatus(status);
+    window.toast.success('Đã đặt lại lượt gọi API của scanner.');
+  } finally {
+    resettingQuota = false;
+    $('resetQuota').disabled = false;
+  }
+});
 setInterval(() => action(refresh, false),5000);
 void action(refresh, false);

@@ -237,7 +237,13 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
   function exportVideos() {
     return db.prepare("SELECT data FROM clips WHERE status IN ('pending','synced') AND review IS NOT 'reject' ORDER BY rowid").all().map(row => JSON.parse(row.data));
   }
-  return { activity: () => ({enabled:Boolean(get('enabled')), scanning}), status, editor, saveSettings, manageResults, exportVideos, scan, flush, audit, toggle(enabled) {
+  function resetQuota() {
+    const { day } = currentQuota();
+    set('quota', { day, used: 0 });
+    if (error === 'Đã hết ngân sách request trong ngày') error = '';
+    return status();
+  }
+  return { activity: () => ({enabled:Boolean(get('enabled')), scanning}), status, resetQuota, editor, saveSettings, manageResults, exportVideos, scan, flush, audit, toggle(enabled) {
     if (typeof enabled !== 'boolean') throw Error('enabled phải là boolean');
     set('enabled',enabled); if (enabled) set('next',0); onChange();
   }, start() {

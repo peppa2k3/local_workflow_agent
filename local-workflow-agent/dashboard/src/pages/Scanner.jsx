@@ -9,6 +9,9 @@ export default function Scanner() {
           <button id="toggle" className="primary" disabled>
             Bật quét
           </button>
+          <button id="resetQuota" type="button" disabled>
+            Đặt lại lượt gọi API
+          </button>
         </PageHeader>
         <p id="state" className="muted"></p>
         <div id="scanner-settings">
