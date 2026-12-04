@@ -6,7 +6,8 @@ const { resolveVariables, hasRuntime, resolveRuntime } = require('./variables');
 const { validateUploadMetadata } = require('../storage/activity-store');
 const { clipFile, isClip, prefix, uploadFolders } = require('./clip-library');
 
-const supportedActions = ['downloadVideo', 'openUrl', 'openFolder', 'wait', 'waitFor', 'click', 'type', 'setDate', 'setTime', 'scroll', 'upload', 'closeTab'];
+const { validateSplit } = require('../integrations/video/split-video');
+const supportedActions = ['splitVideo', 'downloadVideo', 'openUrl', 'openFolder', 'wait', 'waitFor', 'click', 'type', 'setDate', 'setTime', 'scroll', 'upload', 'closeTab'];
 
 const completionStages = ['uploaded', 'processed', 'published'];
 
@@ -53,6 +54,7 @@ function validateStep(step, uploadPath = '') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) throw new Error('setDate requires a valid YYYY-MM-DD value');
   }
   if (step.action === 'setTime' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(step.value ?? ''))) throw new Error('setTime requires HH:mm (00:00–23:59)');
+  if (step.action === 'splitVideo') validateSplit(step);
   if (step.action === 'downloadVideo') {
     validateVideo(step);
     if (!step.directory) throw new Error('Video download requires directory');
@@ -182,15 +184,17 @@ function createScenarioStore(scenariosDir) {
       }
       const prepared = resolveVariables(scenario);
       const folders = uploadFolders(prepared.steps);
-      let downloaded = false, openTabs = 0;
+      let downloaded = false, split = false, openTabs = 0;
       for (const [index, step] of prepared.steps.entries()) {
         if (step.action === 'upload' && isClip(step.filePath) && !step.folder && folders[index]) step.folder = folders[index];
         if (hasRuntime(step)) {
-          if (!downloaded) throw new Error('Runtime download references require an earlier downloadVideo step');
+          if (!split && hasRuntime(step, name => name.startsWith('split_'))) throw Error('Split references require an earlier splitVideo step');
+          if (!downloaded && hasRuntime(step, name => name.startsWith('download_'))) throw new Error('Runtime download references require an earlier downloadVideo step');
           if (!supportedActions.includes(step.action)) throw new Error(`Unsupported action: ${step.action}`);
         } else validateStep(step.action === 'upload' && isClip(step.filePath) ? { ...step } : step, uploadPath);
         if (step.label !== undefined && typeof step.label !== 'string') throw new Error('Step label must be text');
-        if (step.action === 'downloadVideo') downloaded = true;
+        if (step.action === 'downloadVideo' || (step.action === 'splitVideo' && step.url)) downloaded = true;
+        if (step.action === 'splitVideo') split = true;
         if (step.action === 'openUrl') openTabs++;
         if (step.action === 'closeTab') {
           if (openTabs === 0) throw new Error(`Bước ${index + 1}: Đóng tab cần một bước Mở URL chưa được đóng trước đó.`);

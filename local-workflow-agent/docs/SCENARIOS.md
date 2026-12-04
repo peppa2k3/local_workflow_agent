@@ -360,3 +360,28 @@ Khởi động lại agent, Reload extension và tải lại trang đích. Các 
 Trên Control Server, chọn thiết bị đã ghép nối để trả lời Yes/No cho workflow đang chờ. Cả lượt chạy từ local và lượt chạy từ server đều dùng quyền chia sẻ theo profile và kịch bản. Local áp dụng câu trả lời cho đúng lượt chạy và đúng bước đang chờ. Tải video giữ thời hạn 30 giây. Cảnh báo upload trùng chờ quyết định hoặc đến khi lượt chạy kết thúc.
 
 Dashboard local dùng chung hộp thoại xác nhận cho xóa kịch bản, xóa kết quả Scanner và ngắt kết nối. Khi đã ghép nối, chủ thiết bị có thể trả lời từ server qua kỳ polling. Đóng trang hoặc để hộp thoại này hết hạn sau hai phút sẽ hủy thao tác.
+
+### Tách video thành các file MP4
+
+Trong dashboard, chọn **Tách video (Split Video)**. Ví dụ chia nguồn YouTube thành ba phần với hai mốc tự chọn:
+
+```json
+{
+  "action": "splitVideo",
+  "url": "https://www.youtube.com/watch?v={{video_id}}",
+  "directory": "D:\\Videos",
+  "prefix": "xxx",
+  "mode": "byCount",
+  "count": 3,
+  "cutPoints": ["00:01:00", "00:03:30"],
+  "cutMode": "accurate"
+}
+```
+
+Khai báo biến kịch bản `video_id` hoặc nhập URL đầy đủ. Bước dùng cùng cơ chế tải, cache và xác nhận như `downloadVideo`. Để cắt lại file trên máy, thay `url` bằng `filePath` tuyệt đối hoặc `{{download_file_path}}`. Với file có sẵn, mặc định lưu cạnh file nguồn. Bỏ `prefix` để dùng tên nguồn.
+
+- `byCount`: nhập N và bỏ `cutPoints` để tự chia đều. Nếu nhập mốc, dùng N−1 thời điểm tăng dần trước cuối video. Dashboard nhận các mốc cách nhau bằng dấu phẩy.
+- `byDuration`: nhập `duration`, ví dụ `02:00:00`. Phần cuối chứa thời lượng còn lại. Mỗi lượt hỗ trợ tối đa 2000 phần.
+- `accurate` mã hóa lại H.264 và AAC nếu có tiếng. `fast` sao chép stream, cắt theo keyframe và báo lỗi nếu thiếu phần hoặc lệch quá `maxDriftSeconds` (mặc định 2 giây).
+- Mỗi lượt tạo thư mục riêng `split-<UUID>` chứa `xxx_part1.mp4`, `xxx_part2.mp4`, … sau khi ffprobe xác minh. Lịch sử bước có `result.durationSeconds`, `result.cutPoints` và `result.parts` theo thứ tự phát. Mỗi phần có `index`, `path`, `durationSeconds`, `sizeBytes`.
+- Bước sau dùng `{{split_part_1_path}}` làm đường dẫn hoặc `{{split_parts}}` để nhận danh sách JSON của lần tách gần nhất. Workflow có bước tách mặc định có 24 giờ cho cả tải và mã hóa. Timeout chỉ định khi gọi API vẫn được ưu tiên.

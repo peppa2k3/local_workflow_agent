@@ -44,7 +44,7 @@ function createSchedules({ dataDir, workflows, scenarios, now = Date.now }) {
   function start(task) {
     change(task, { state: 'starting' });
     try {
-      workflows.start(task.profile, scenarios.load(task.scenario), task.uploadPath, task.scenario, {}, 3600000, task.id);
+      workflows.start(task.profile, scenarios.load(task.scenario), task.uploadPath, task.scenario, {}, undefined, task.id);
     } catch (error) {
       change(task, { state: 'failed', error: error.message });
       return;

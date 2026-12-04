@@ -2,6 +2,8 @@ const { randomUUID } = require('crypto');
 const { setTimeout: delay } = require('timers/promises');
 const { overrideVariables } = require('./variables');
 
+const { splitVideo } = require('../integrations/video/split-video');
+
 function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmations = () => false, onChange = () => {}, openProfile, openFolder, downloadVideo, activity, prepareUpload, mediaGuard }) {
   const sessions = new Map();
   const completed = new Map();
@@ -151,14 +153,27 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
         }
         persist(s);
         if (step.action === 'wait') await delay(step.ms, undefined, { signal: s.controller.signal });
-        else if (step.action === 'downloadVideo') {
-          const download = await downloadVideo(step, s.controller.signal, { confirm: issue => confirm(s, issue) });
-          if (s.runId !== runId || !s.running) return;
-          if (download.verified !== true || !download.filePath) throw new Error('Download must finish final-file verification before continuing');
-          if (s.runId === runId && s.running) {
+        else if (step.action === 'downloadVideo' || step.action === 'splitVideo') {
+          let source = step.filePath;
+          if (step.url) {
+            const download = await downloadVideo({ ...step, action: 'downloadVideo' }, s.controller.signal, { confirm: issue => confirm(s, issue) });
+            if (s.runId !== runId || !s.running) return;
+            if (download.verified !== true || !download.filePath) throw new Error('Download must finish final-file verification before continuing');
             s.download = download;
             Object.assign(record, { file_path: download.filePath, asset_id: download.asset_id || null, reused: download.reused === true });
-            s.runtime = { download_title: download.title, download_file_name: download.name, download_file_path: download.filePath, download_id: download.id };
+            Object.assign(s.runtime, { download_title: download.title, download_file_name: download.name, download_file_path: download.filePath, download_id: download.id });
+            source = download.filePath;
+          }
+          if (step.action === 'splitVideo') {
+            record.file_path = source;
+            const result = await splitVideo(step, source, s.controller.signal, update => {
+              if (s.running && s.runId === runId) record.progress = { ...record.progress, ...update };
+            });
+            if (!s.running || s.runId !== runId) return;
+            record.result = result;
+            for (const key of Object.keys(s.runtime)) if (key.startsWith('split_')) delete s.runtime[key];
+            s.runtime.split_parts = JSON.stringify(result.parts);
+            for (const part of result.parts) s.runtime['split_part_' + part.index + '_path'] = part.path;
           }
         }
         else if (step.action === 'openFolder') await openFolder(step.path);
@@ -186,7 +201,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
       if (s.running && s.runId === runId && s.connectionDeadline) fail(s, error);
     });
   }
-  function start(profile, scenario, uploadPath = '', scenarioName = null, variables = {}, timeoutMs = 3600000, executionId = null, remote = false) {
+  function start(profile, scenario, uploadPath = '', scenarioName = null, variables = {}, timeoutMs, executionId = null, remote = false) {
     if (executionId) {
       if (!/^[0-9a-f-]{36}$/.test(executionId)) throw new Error('Invalid execution ID');
       if (getRun(executionId)) throw new Error('Execution ID already exists');
@@ -200,7 +215,8 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
         state: 'pending', started_at: null, ended_at: null, error: '' })),
       awaitingFirstBrowserStep: true, connectionDeadline: 0, runtime: {}, index: 0, download: null, error: '', errorType: '', tabId: null, openedTabIds: [], running: true, startedAt: Date.now(), endedAt: null, lastStepMs: null });
     s.executionId = executionId || s.runId; s.outcome = 'running';
-    s.runDeadline = Date.now() + timeoutMs;
+    const defaultTimeout = workflow.steps.some(step => step.action === 'splitVideo') ? 24 * 3600000 : 3600000;
+    s.runDeadline = Date.now() + (timeoutMs ?? defaultTimeout);
     try { persist(s); } catch (error) { s.running = false; s.outcome = 'failed'; throw error; }
     onChange();
     void advance(s, s.runId);

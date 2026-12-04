@@ -17,7 +17,7 @@ function validateVideo(step) {
   if (step.language !== undefined && (typeof step.language !== 'string' || !/^(auto|[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*)$/.test(step.language))) throw new Error('Invalid audio language (use vi, en, ja, zh, ko or auto)');
   if (step.downloadTimeoutMs !== undefined && (!Number.isInteger(Number(step.downloadTimeoutMs)) || Number(step.downloadTimeoutMs) < 1000 || Number(step.downloadTimeoutMs) > 7200000)) throw new Error('Invalid downloadTimeoutMs (1000-7200000)');
 }
-function run(command, args, { signal, limit = 4 * 1024 * 1024, cwd } = {}) {
+function run(command, args, { signal, limit = 4 * 1024 * 1024, cwd, onProgress } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('Video operation cancelled or timed out'));
     const child = spawn(command, args, { windowsHide: true, shell: false, cwd });
@@ -27,11 +27,23 @@ function run(command, args, { signal, limit = 4 * 1024 * 1024, cwd } = {}) {
       if (process.platform === 'win32' && child.pid) {
         const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
         killer.on('error', () => child.kill());
+        killer.on('close', code => { if (code !== 0 && child.exitCode === null) child.kill(); });
       } else child.kill('SIGKILL');
     };
     const abort = () => { failure = new Error('Video operation cancelled or timed out'); kill(); };
     signal?.addEventListener('abort', abort, { once: true });
-    child.stdout.on('data', chunk => { stdout += chunk; if (stdout.length > limit && !failure) { failure = new Error('Video tool output too large'); kill(); } });
+    child.stdout.on('data', chunk => {
+      stdout += chunk;
+      if (onProgress) {
+        const lines = stdout.split('\n');
+        stdout = lines.pop();
+        for (const line of lines) {
+          const match = /^out_time_us=(\d+)/.exec(line);
+          if (match) onProgress({ processedSeconds: Number(match[1]) / 1000000 });
+        }
+      }
+      if (stdout.length > limit && !failure) { failure = new Error('Video tool output too large'); kill(); }
+    });
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-8000); });
     child.on('error', error => { failure = new Error(`Cannot run ${path.basename(command)}: ${error.message}. Run npm run setup:video or set YTDLP_PATH / FFMPEG_PATH.`); });
     child.on('close', code => {

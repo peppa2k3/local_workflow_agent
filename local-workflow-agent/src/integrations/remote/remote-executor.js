@@ -60,7 +60,7 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
             scenario.steps[target.index][target.action === 'downloadVideo' ? 'url' : 'filePath'] = prefix + name;
           }
         }
-        const run = workflows.start(p.profile, scenario, '', p.scenario, p.variables, 3600000, record.id, true);
+        const run = workflows.start(p.profile, scenario, '', p.scenario, p.variables, undefined, record.id, true);
         record.phase = 'started'; update(record, result(run));
       } else if (command.type === 'browseClips') {
         const { scenario, target, query } = command.payload, policy = getPolicy();

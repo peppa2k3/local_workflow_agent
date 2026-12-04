@@ -1,4 +1,11 @@
 const actions = {
+  splitVideo: { label: 'Tách video (Split Video)', fields: [
+    ['url', 'URL YouTube (hoặc nhập file nguồn bên dưới)', 'text'], ['filePath', 'File nguồn trên agent', 'text'],
+    ['directory', 'Thư mục lưu (bắt buộc khi tải URL)', 'text'], ['prefix', 'Tiền tố tên file (mặc định theo nguồn)', 'text'],
+    ['mode', 'Cách chia', 'splitMode'], ['count', 'Số phần N khi chia theo số phần', 'number'],
+    ['cutPoints', 'N−1 mốc HH:MM:SS, cách nhau bằng dấu phẩy (để trống để chia đều)', 'text'],
+    ['duration', 'Thời lượng mỗi phần khi chia theo thời lượng (HH:MM:SS)', 'text'], ['cutMode', 'Chế độ cắt', 'cutMode'],
+    ['maxDriftSeconds', 'Sai lệch tối đa khi cắt nhanh (giây)', 'number']] },
   downloadVideo: { label: 'Tải video (yt-dlp + FFmpeg)', fields: [['url', 'URL video (tự lấy tiêu đề làm tên file)', 'text'], ['directory', 'Thư mục lưu (đường dẫn tuyệt đối)', 'text'], ['downloadTimeoutMs', 'Timeout tải (ms)', 'number']] },
   closeTab: { label: 'Đóng tab đã mở', fields: [] },
   openUrl: { label: 'Mở URL', fields: [['url', 'URL', 'text']] },
@@ -32,6 +39,7 @@ actions.upload.fields.push(
   ['folderTag', 'Tag thư mục (mặc định automation)', 'text']
 );
 const defaults = {
+  splitVideo: { directory: 'D:\\Videos', mode: 'byCount', count: 2, duration: '02:00:00', cutMode: 'accurate' },
   downloadVideo: { url: '', directory: 'D:\\Videos', quality: 1080, language: 'vi', downloadTimeoutMs: 1800000 },
   closeTab: {},
   openUrl: { url: 'https://www.facebook.com/' }, openFolder: { path: 'C:\\Users\\Administrator\\Downloads' },
@@ -49,7 +57,7 @@ function setText(id, value) { setProperty($(id), 'textContent', value); }
 const stepStates = { unverified: 'Chưa xác minh', pending: 'Chưa chạy', running: 'Đang chạy', succeeded: 'Thành công', failed: 'Thất bại', cancelled: 'Đã dừng', interrupted: 'Gián đoạn' };
 function stepSummary(step) {
   const upload = step.upload;
-  return `${step.number}. ${step.label} · ${stepStates[step.state] || step.state}${step.reused ? ' · Đã tải trước đó, dùng file đã lưu' : ''}${step.file_path ? ' · ' + step.file_path : ''}${upload ? ' · Upload: ' + (upload.page_url || 'chưa rõ page') + ' · ' + (upload.state || '') : ''}${step.attempts ? ' · Số lần thử: ' + step.attempts : ''}${step.warnings?.length ? ' · ' + step.warnings.join(' · ') : ''}${step.error ? ' · ' + step.error : ''}`;
+  return `${step.number}. ${step.label} · ${stepStates[step.state] || step.state}${step.reused ? ' · Đã tải trước đó, dùng file đã lưu' : ''}${step.file_path ? ' · ' + step.file_path : ''}${step.result?.parts ? '\n' + step.result.parts.map(p => p.path + ' · ' + p.durationSeconds.toFixed(2) + ' s').join('\n') : ''}${upload ? ' · Upload: ' + (upload.page_url || 'chưa rõ page') + ' · ' + (upload.state || '') : ''}${step.attempts ? ' · Số lần thử: ' + step.attempts : ''}${step.warnings?.length ? ' · ' + step.warnings.join(' · ') : ''}${step.error ? ' · ' + step.error : ''}`;
 }
 $('historyBtn').onclick = () => handle(async () => {
   const profile = executionProfile();
@@ -208,11 +216,11 @@ async function chooseFile(input) {
 function field(labelText, value, type, update) {
   const label = document.createElement('label');
   label.textContent = labelText;
-  const isSelect = ['errorPolicy', 'stage', 'locatorType', 'conditionState', 'dateFormat', 'videoQuality', 'audioLanguage'].includes(type);
+  const isSelect = ['cutMode', 'splitMode', 'errorPolicy', 'stage', 'locatorType', 'conditionState', 'dateFormat', 'videoQuality', 'audioLanguage'].includes(type);
   const input = document.createElement(isSelect ? 'select' : 'input');
   input.setAttribute('aria-label', labelText);
   if (isSelect) {
-    const options = type === 'stage' ? { '': 'Chưa chỉ định', uploaded: 'Đã tải lên', processed: 'Đã xử lý', published: 'Đã đăng' } : type === 'errorPolicy' ? { '': 'Dừng', continue: 'Bỏ qua nếu chưa gửi input' } : type === 'videoQuality' ? { 360: '360p', 480: '480p', 720: 'HD (720p)', 1080: 'Full HD (1080p)', 1440: '2K (1440p)', 2160: '4K (2160p)', best: 'Cao nhất' } : type === 'audioLanguage' ? { vi: 'Tiếng Việt', en: 'Tiếng Anh', zh: 'Tiếng Trung', ja: 'Tiếng Nhật', ko: 'Tiếng Hàn', auto: 'Theo nguồn' } : type === 'dateFormat' ? { 'DD/MM/YYYY': 'Ngày/tháng/năm', 'MM/DD/YYYY': 'Tháng/ngày/năm', 'YYYY-MM-DD': 'Năm-tháng-ngày' } : type === 'conditionState' ? { visible: 'Xuất hiện', hidden: 'Biến mất', appearedThenHidden: 'Xuất hiện rồi biến mất (upload)', enabled: 'Có thể tương tác' } : { role: 'Role + tên', text: 'Chữ hiển thị', label: 'Label', placeholder: 'Placeholder', testid: 'Test ID', xpath: 'XPath', css: 'CSS' };
+    const options = type === 'splitMode' ? { byCount: 'Theo số phần', byDuration: 'Theo thời lượng' } : type === 'cutMode' ? { accurate: 'Chính xác (mã hóa lại, chậm hơn)', fast: 'Nhanh (mốc có thể lệch theo keyframe)' } : type === 'stage' ? { '': 'Chưa chỉ định', uploaded: 'Đã tải lên', processed: 'Đã xử lý', published: 'Đã đăng' } : type === 'errorPolicy' ? { '': 'Dừng', continue: 'Bỏ qua nếu chưa gửi input' } : type === 'videoQuality' ? { 360: '360p', 480: '480p', 720: 'HD (720p)', 1080: 'Full HD (1080p)', 1440: '2K (1440p)', 2160: '4K (2160p)', best: 'Cao nhất' } : type === 'audioLanguage' ? { vi: 'Tiếng Việt', en: 'Tiếng Anh', zh: 'Tiếng Trung', ja: 'Tiếng Nhật', ko: 'Tiếng Hàn', auto: 'Theo nguồn' } : type === 'dateFormat' ? { 'DD/MM/YYYY': 'Ngày/tháng/năm', 'MM/DD/YYYY': 'Tháng/ngày/năm', 'YYYY-MM-DD': 'Năm-tháng-ngày' } : type === 'conditionState' ? { visible: 'Xuất hiện', hidden: 'Biến mất', appearedThenHidden: 'Xuất hiện rồi biến mất (upload)', enabled: 'Có thể tương tác' } : { role: 'Role + tên', text: 'Chữ hiển thị', label: 'Label', placeholder: 'Placeholder', testid: 'Test ID', xpath: 'XPath', css: 'CSS' };
     if (['videoQuality', 'audioLanguage'].includes(type) && value != null && !(value in options)) options[value] = String(value);
     for (const [key, text] of Object.entries(options)) {
       const option = document.createElement('option'); option.value = key; option.textContent = text; input.append(option);
@@ -342,7 +350,7 @@ function render() {
       hint.textContent = 'Chọn input, textarea hoặc vùng soạn thảo. Vị trí tính từ 0; nên để trống khi chỉ có một ô nhập khớp. Nếu trang thay editor sau click, tác vụ sẽ tìm lại ô cùng tên và đặt focus/con trỏ trước khi nhập.';
       fields.append(hint);
     }
-    if (step.action === 'downloadVideo') {
+    if (['splitVideo', 'downloadVideo'].includes(step.action)) {
       const hint = document.createElement('p');
       hint.style.gridColumn = '1 / -1';
       hint.textContent = 'Mặc định tiếng Việt và Full HD (1080p). Ưu tiên audio ngôn ngữ đã chọn; nếu nguồn không có thì dùng audio có sẵn. Chọn độ phân giải gần nhất không vượt mức; nếu chỉ có bản cao hơn thì dùng bản thấp nhất có sẵn. Không tự dịch hoặc nâng độ phân giải. Tên file trùng thêm (2), (3)…';
@@ -391,12 +399,21 @@ function render() {
       ['completion.stage', 'Giai đoạn đã xác nhận', 'stage'], ['uploadStep', 'Bước upload liên quan (tính từ 1)', 'number']
     ] : [];
     for (const [key, label, type] of [...actions[step.action].fields, ...optionalFields]) {
+      if (step.action === 'splitVideo') {
+        if (step.mode === 'byDuration' && ['count', 'cutPoints'].includes(key)) continue;
+        if (step.mode !== 'byDuration' && key === 'duration') continue;
+        if (step.cutMode !== 'fast' && key === 'maxDriftSeconds') continue;
+      }
       const [parent, child] = key.split('.');
       const value = child ? step[parent]?.[child] : step[parent];
       const container = optionalFields.some(([name]) => name === key) ? advanced : fields;
       container.append(field(label, value ?? (type === 'locatorType' ? 'css' : type === 'conditionState' ? 'visible' : type === 'dateFormat' ? 'DD/MM/YYYY' : ''), type, value => {
         const target = child ? (step[parent] ||= {}) : step;
         if (value === undefined || value === '') delete target[child || parent]; else target[child || parent] = value;
+        if (step.action === 'splitVideo' && ['mode', 'cutMode'].includes(key)) {
+          if (step.mode === 'byDuration') delete step.cutPoints;
+          render();
+        }
         if (['url', 'filePath'].includes(key)) syncVariableClipButtons();
       }));
     }
@@ -477,6 +494,7 @@ $('runBtn').onclick = () => handle(() => editTask(async () => {
   const targetProfile = executionProfile();
   const agent = await fetchProfiles();
   if (!agent.capabilities?.includes('variables-v1')) throw new Error('Agent đang chạy bản cũ. Dừng và chạy lại node local-agent.js, rồi tải lại dashboard.');
+  if (scenario.steps.some(step => step.action === 'splitVideo') && !agent.capabilities?.includes('split-video-v1')) throw new Error('Khởi động lại agent để tách video.');
   if (scenario.steps.some(step => step.action === 'downloadVideo') && !agent.capabilities?.includes('video-quality-best-v1')) throw new Error('Khởi động lại agent để tải video.');
   if (usesDownloadReferences() && !agent.capabilities?.includes('download-references-v1')) throw new Error('Khởi động lại agent để nối download với upload.');
   await save(); await api('/api/run', 'POST', { name: fileName, profile: targetProfile, uploadPath: $('uploadPath').value.trim() });
@@ -633,6 +651,8 @@ async function updateStatus() {
     if ($('connectionDot').classList.contains('ok') !== !!state.extensionConnected) $('connectionDot').classList.toggle('ok', !!state.extensionConnected);
     setText('connectionText', agentCompatible ? `${state.profile} · ${knownProfiles.includes(state) ? (state.extensionConnected ? 'Extension đã kết nối' : 'Agent sẽ mở profile khi cần trình duyệt') : 'Profile không có trên máy local'}` : 'Agent cũ: dừng và chạy lại node local-agent.js');
     let progress = state.confirmation?.message || state.error || (state.waitingForProfile ? `Đang chờ extension của ${activeProfile} kết nối…` : state.running ? `Đang chạy bước ${state.index + 1}/${state.total}: ${state.stepLabel || state.action || 'đang chờ'}` : state.download ? `Đã lưu: ${state.download.filePath} · ${state.download.width || '?'}×${state.download.height || '?'} · ${Math.round(state.download.fps || 0)} fps · ${state.download.videoCodec || ''}` : 'Đang chờ lệnh');
+    const split = state.steps?.[state.index]?.progress;
+    if (state.running && split) progress += split.verifiedParts ? ' · Đã kiểm tra ' + split.verifiedParts + '/' + split.totalParts + ' phần' : ' · Đã xử lý ' + Math.floor(split.processedSeconds || 0) + ' giây';
     if (state.executionId) progress += ` · ${state.state} · runId: ${state.executionId}`;
     if (state.download?.reused) progress += ' · Đã tải URL này, dùng file đã lưu';
     setText('progress', progress);

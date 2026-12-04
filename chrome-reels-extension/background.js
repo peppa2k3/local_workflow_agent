@@ -146,7 +146,7 @@ function preflight(step) {
   // The agent supplies the verified final title-only path after download publication.
   if (step.action === 'upload' && (!step.filePath || step.filePath.startsWith('clip:') || /\.(part|ytdl|tmp)$/i.test(step.filePath) || /\{\{\s*download_[a-z_]+\s*\}\}/.test(step.filePath))) bad('Upload requires a resolved final video path from the agent');
   if (step.action === 'upload' && [step.pageId, step.pageName, step.pageUrl, step.platform].some(value => typeof value === 'string' && /\{\{\s*[a-zA-Z_][a-zA-Z0-9_]*\s*\}\}/.test(value))) bad('Upload page metadata must be resolved by the agent before selecting the file');
-  if (step.action === 'downloadVideo') bad('downloadVideo runs in the local agent. Restart node local-agent.js.');
+  if (['downloadVideo', 'splitVideo'].includes(step.action)) bad(step.action + ' runs in the local agent. Restart node local-agent.js.');
   if (step.action === 'closeTab' && !Number.isInteger(step.closeTabId)) bad('Không tìm thấy tab do bước Mở URL tạo trong lượt chạy này.');
   if (step.action === 'openUrl') {
     const url = new URL(step.url);

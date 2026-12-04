@@ -1,18 +1,19 @@
 const runtimeNames = ['download_title', 'download_file_name', 'download_file_path', 'download_id'];
+const isRuntime = name => runtimeNames.includes(name) || name === 'split_parts' || /^split_part_[1-9]\d*_path$/.test(name);
 const reference = /\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g;
 
 function resolveVariables(scenario) {
   const variables = scenario.variables ?? {};
   if (!variables || typeof variables !== 'object' || Array.isArray(variables)) throw new Error('variables must be an object');
   for (const [name, value] of Object.entries(variables)) {
-    if (runtimeNames.includes(name)) throw new Error(`Reserved runtime variable: ${name}`);
+    if (isRuntime(name)) throw new Error(`Reserved runtime variable: ${name}`);
     if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) throw new Error(`Invalid variable name: ${name}`);
     if (!['string', 'number', 'boolean'].includes(typeof value) || (typeof value === 'number' && !Number.isFinite(value))) throw new Error(`Invalid variable value: ${name}`);
   }
   const resolved = new Map();
   const maxText = 1000000;
   function variable(name, stack) {
-    if (runtimeNames.includes(name)) return '{{' + name + '}}';
+    if (isRuntime(name)) return '{{' + name + '}}';
     if (!Object.hasOwn(variables, name)) throw new Error(`Unknown variable: ${name}`);
     if (stack.includes(name)) throw new Error(`Circular variable: ${[...stack, name].join(' -> ')}`);
     if (stack.length >= 64) throw new Error('Variable reference depth exceeds 64');
@@ -41,15 +42,15 @@ function resolveVariables(scenario) {
   return { ...structuredClone(scenario), steps: expand(scenario.steps), variables: Object.fromEntries(resolved) };
 }
 
-function hasRuntime(value) {
-  if (typeof value === 'string') return [...value.matchAll(reference)].some(match => runtimeNames.includes(match[1]));
-  if (value && typeof value === 'object') return Object.values(value).some(hasRuntime);
+function hasRuntime(value, accepts = isRuntime) {
+  if (typeof value === 'string') return [...value.matchAll(reference)].some(match => isRuntime(match[1]) && accepts(match[1]));
+  if (value && typeof value === 'object') return Object.values(value).some(child => hasRuntime(child, accepts));
   return false;
 }
 function resolveRuntime(value, runtime) {
   if (typeof value === 'string') return value.replace(reference, (token, name) => {
-    if (!runtimeNames.includes(name)) return token;
-    if (!Object.hasOwn(runtime, name)) throw new Error(`Runtime variable unavailable: ${name}. Complete downloadVideo first.`);
+    if (!isRuntime(name)) return token;
+    if (!Object.hasOwn(runtime, name)) throw new Error(`Runtime variable unavailable: ${name}.`);
     return String(runtime[name]);
   });
   if (Array.isArray(value)) return value.map(item => resolveRuntime(item, runtime));
@@ -59,7 +60,7 @@ function resolveRuntime(value, runtime) {
 function overrideVariables(scenario, overrides = {}) {
   if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) throw new Error('variables must be an object');
   for (const [name, value] of Object.entries(overrides)) {
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) || ['__proto__', 'prototype', 'constructor'].includes(name) || runtimeNames.includes(name)) throw new Error(`Invalid override variable: ${name}`);
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) || ['__proto__', 'prototype', 'constructor'].includes(name) || isRuntime(name)) throw new Error(`Invalid override variable: ${name}`);
     if (!['string', 'number', 'boolean'].includes(typeof value) || (typeof value === 'number' && !Number.isFinite(value))) throw new Error(`Invalid variable value: ${name}`);
   }
   return { ...scenario, variables: { ...(scenario.variables || {}), ...overrides } };

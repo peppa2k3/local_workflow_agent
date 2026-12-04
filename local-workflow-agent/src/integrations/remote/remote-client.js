@@ -38,7 +38,7 @@ function createRemoteClient({ dataDir, profiles, scenarios, workflows, localTask
     const canAccept = free && policy.scenarios.some(name => {
       try {
         const { steps } = scenarios.load(name);
-        return steps.length > 0 && (browserReady || steps.every(step => ['downloadVideo','wait','openFolder'].includes(step.action)));
+        return steps.length > 0 && (browserReady || steps.every(step => ['splitVideo','downloadVideo','wait','openFolder'].includes(step.action)));
       } catch { return false; }
     });
     return { seq:++activitySeq, updatedAt:Date.now(), ...scanActivity(), runningCount, active, canAccept };
@@ -96,7 +96,7 @@ function createRemoteClient({ dataDir, profiles, scenarios, workflows, localTask
               }
               if (entry.libraryTarget || variables.some(key=>['video_url','ten_phim','ten_file'].includes(key))) {
                 const a = { ...assignmentConfig(s), id: s.scenario_id ?? name, profile: s.profile || '',
-                  browser: s.steps.some(step => !['downloadVideo','wait','openFolder'].includes(step.action)) };
+                  browser: s.steps.some(step => !['splitVideo','downloadVideo','wait','openFolder'].includes(step.action)) };
                 const bytes = Buffer.byteLength(JSON.stringify(a)) + 20;
                 if (bytes <= targetBudget) { entry.assignment = a; targetBudget -= bytes; }
               }
