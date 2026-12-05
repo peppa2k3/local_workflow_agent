@@ -4,6 +4,12 @@ function validateCompletion(step, warnings) {
   if (step.completion !== undefined) {
     if (!step.completion || typeof step.completion !== 'object' || Array.isArray(step.completion)) throw new Error('completion must be an object');
     const completion = step.completion;
+    for (const key of ['mediaSelector', 'rejectSelector', 'publishSelector']) {
+      if (completion[key] === undefined) continue;
+      if (step.action !== 'upload' || typeof completion[key] !== 'string' || !completion[key].trim() || !(completion.locator || completion.selector)) {
+        throw new Error(`completion.${key} requires upload, a CSS selector and a processing success locator`);
+      }
+    }
     if (step.uploadStep !== undefined && (!Number.isInteger(step.uploadStep) || step.uploadStep < 1 || !completion.stage)) throw new Error('uploadStep requires a positive step number and completion.stage');
     if (completion.state === 'appearedThenHidden' && step.action !== 'upload') throw new Error('appearedThenHidden requires upload');
     if (completion.state && !['visible', 'hidden', 'enabled', 'appearedThenHidden'].includes(completion.state)) throw new Error('Invalid completion state');

@@ -117,7 +117,10 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
       }
       if (s.runId === runId && s.index === s.workflow.steps.length) finish(s, 'succeeded');
     } catch (error) {
-      if (s.runId === runId) fail(s, error);
+      if (s.runId === runId) {
+        if (error.type === 'upload_source') s.errorType = s.steps[s.index].error_type = error.type;
+        fail(s, error);
+      }
     } finally {
       if (s.runId === runId) s.localPending = false;
     }

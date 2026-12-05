@@ -398,6 +398,11 @@ function render() {
       ['onError', 'Khi thiếu phần tử', 'errorPolicy'], ['completion.timeoutMs', 'Timeout điều kiện hoàn tất (ms)', 'number'],
       ['completion.stage', 'Giai đoạn đã xác nhận', 'stage'], ['uploadStep', 'Bước upload liên quan (tính từ 1)', 'number']
     ] : [];
+    if (step.action === 'upload') optionalFields.push(
+      ['completion.mediaSelector', 'CSS mục media chứa đúng tên file (mặc định [data-file-name])', 'text'],
+      ['completion.rejectSelector', 'CSS báo lỗi trong mục media', 'text'],
+      ['completion.publishSelector', 'CSS nút đăng phải khả dụng (tùy chọn)', 'text']
+    );
     for (const [key, label, type] of [...actions[step.action].fields, ...optionalFields]) {
       if (step.action === 'splitVideo') {
         if (step.mode === 'byDuration' && ['count', 'cutPoints'].includes(key)) continue;

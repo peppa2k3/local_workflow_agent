@@ -14,7 +14,7 @@ function createBrowserResults({ endStep, persist, advance, fail, expire, activit
       : `Step ${s.index + 1}: ${reason}`;
     Object.assign(record, { stage: body.stage || record.stage || null, error_type: body.errorType || 'action_failed', verification: unverified ? 'unverified' : 'failed',
       attempts: body.attempts ?? record.attempts ?? 1, dispatched: typeof body.dispatched === 'boolean' ? body.dispatched : null });
-    if (!unverified && allowContinue && body.errorType === 'element_not_found' && body.dispatched === false && s.currentStep?.onError === 'continue') {
+    if (!unverified && allowContinue && s.currentStep?.action !== 'upload' && body.errorType === 'element_not_found' && body.dispatched === false && s.currentStep?.onError === 'continue') {
       Object.assign(record, { continued: true });
       endStep(s, 'failed', message); persist(s);
       s.releaseMedia?.(); s.releaseMedia = null;
@@ -34,14 +34,17 @@ function createBrowserResults({ endStep, persist, advance, fail, expire, activit
     s.inFlight = false;
     if (typeof body.actionUrl === 'string') s.steps[s.index].action_url = body.actionUrl;
     if (Number.isInteger(body.attempts)) s.steps[s.index].attempts = body.attempts;
+    const selectedFile = s.currentStep.action === 'upload' && body.token === s.stepToken && body.selectedFile === s.currentStep.filePath;
+    if (selectedFile) s.steps[s.index].file_selected = true;
     if (!body.ok) return stepFailed(s, body, true);
     const { action, completion } = s.currentStep;
     const risky = ['click', 'upload'].includes(action);
     const positiveRequired = action === 'upload' || Boolean(completion?.stage);
-    const confirmed = body.confirmed === true && (!risky ||
+    const confirmed = body.confirmed === true && (action !== 'upload' || selectedFile) && (!risky ||
       (Boolean(completion?.locator || completion?.selector) &&
         (!positiveRequired || !completion.state || ['visible', 'enabled'].includes(completion.state))));
     Object.assign(s.steps[s.index], { stage: body.stage || null, verification: confirmed ? 'confirmed' : 'not_verified' });
+    if (action === 'upload' && confirmed) s.steps[s.index].website_confirmed = true;
     s.lastStepMs = Date.now() - s.stepStartedAt;
     updateTabs(s, body);
     try {

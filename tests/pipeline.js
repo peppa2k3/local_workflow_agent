@@ -40,7 +40,7 @@ const { createWorkflows } = require('../local-workflow-agent/src/workflow/workfl
     job = workflows.next(a);
     assert.equal(job.step.filePath, clip, 'legacy run override must not replace the downloaded file');
     assert.equal(job.step.label, 'Upload clip m\u1edbi');
-    workflows.result(a, { runId: job.runId, id: job.step.id, ok: true, confirmed: true });
+    workflows.result(a, { runId: job.runId, id: job.step.id, token: job.step.token, selectedFile: clip, ok: true, confirmed: true });
     job = workflows.next(a);
     assert.equal(job.step.text, 'Phim: T\u00ean phim Vi\u1ec7t / Film [id].mp4');
     assert.equal(scenario.steps[2].filePath, '{{download_file_path}}');

@@ -172,4 +172,22 @@ test('upload with no asynchronous preparation is available on the first poll', (
   assert.equal(step.selector, 'input');
   assert.equal(session.steps[0].file_path, video);
 });
+test('a source truncated between prepare and dispatch fails before the browser receives a step', async () => {
+  const filePath = path.join(dir, 'truncated.mp4');
+  fs.writeFileSync(filePath, 'video');
+  const { wf, s } = harness([{ action: 'upload', filePath }, click()]);
+  await tick();
+  fs.truncateSync(filePath);
+  assert.equal(wf.next(s, 1).step, null);
+  assert.equal(s.steps[0].error_type, 'upload_source');
+  assert.equal(s.steps[1].state, 'pending');
+});
+test('a generic success acknowledgement cannot complete an upload', async () => {
+  const { wf, s } = harness([{ action: 'upload', filePath: video, completion: { selector: '.ready' } }, click()]);
+  await tick();
+  const { runId, step } = wf.next(s, 1);
+  wf.result(s, { runId, id: step.id, token: step.token, ok: true, confirmed: true });
+  assert.equal(s.steps[0].state, 'unverified');
+  assert.equal(s.steps[1].state, 'pending');
+});
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -87,7 +87,14 @@ function showDetail(row) {
   detailId = row._id; $('detailTitle').textContent = types[selected].title + ' · Chi tiết';
   const parts = Object.entries(row).map(([key, value]) => {
     const line = document.createElement('div'), name = document.createElement('strong'), content = document.createElement('div'); line.className = 'detail-row'; name.textContent = key;
-    if (key === 'steps' && Array.isArray(value)) content.textContent = value.map(step => `${step.number}. ${step.label} · ${states[step.state] || step.state}${step.error ? '\n' + step.error : ''}`).join('\n\n');
+    if (key === 'steps' && Array.isArray(value)) content.textContent = value.map(step => {
+      const checkpoints = [
+        step.source_ready && 'File nguồn sẵn sàng',
+        step.file_selected && 'Đã đưa file vào trình soạn',
+        step.website_confirmed && 'Website đã xác nhận'
+      ].filter(Boolean);
+      return [`${step.number}. ${step.label} · ${states[step.state] || step.state}`, checkpoints.join(' → '), step.error].filter(Boolean).join('\n');
+    }).join('\n\n');
     else content.textContent = value == null ? '—' : typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
     line.append(name, content); return line;
   }); $('detailBody').replaceChildren(...parts); $('detailDialog').showModal();

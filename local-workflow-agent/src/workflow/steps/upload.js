@@ -3,6 +3,22 @@ const path = require('path');
 const { validateUploadMetadata } = require('../../storage/activity-store');
 const { clipFile, isClip, prefix } = require('../clip-library');
 
+function checkUploadSource(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || !stat.size || /\.(part|ytdl|tmp)$/i.test(filePath)) throw new Error('Upload file must be final and nonempty');
+    if (fs.readSync(fd, Buffer.alloc(1), 0, 1, 0) !== 1) throw new Error('Cannot read upload file');
+    return stat.size;
+  } catch (error) {
+    const reason = error.code === 'ENOENT' ? 'Upload file does not exist' : error.message;
+    throw Object.assign(new Error(`Lỗi file nguồn upload: ${filePath} (${reason})`), { type: 'upload_source' });
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 function validateUpload(step, uploadPath, warnings) {
   if (!step.completion) warnings.push('Upload chưa có completion: kịch bản sẽ dừng ở trạng thái Chưa xác minh sau khi chọn file.');
   if (['hidden', 'appearedThenHidden'].includes(step.completion?.state)) warnings.push('Phần tử biến mất chỉ là tín hiệu tiến trình. Dùng điều kiện hiển thị hoặc có thể tương tác để xác nhận upload.');
@@ -11,7 +27,7 @@ function validateUpload(step, uploadPath, warnings) {
     (step.folder && step.filename ? path.join(step.folder, step.filename) : '');
   if (!inputPath) throw new Error('Upload step needs a file path, folder + filename, or a run-time upload path');
   const resolved = path.resolve(inputPath);
-  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) throw new Error(`Upload file does not exist: ${resolved}`);
+  checkUploadSource(resolved);
   step.filePath = resolved;
 }
 
@@ -66,4 +82,4 @@ function recordUploadResult(s, body, confirmed, activity) {
   }
 }
 
-module.exports = { validateUpload, linkUpload, beginUpload, recordUploadResult };
+module.exports = { checkUploadSource, validateUpload, linkUpload, beginUpload, recordUploadResult };

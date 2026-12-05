@@ -53,7 +53,7 @@
   function classify(error, step, dispatched) {
     const type = errorType(error);
     const retryable = !FATAL_TYPES.has(type) && RETRYABLE_ACTIONS.has(step.action) && (dispatched === false || isIdempotent(step));
-    const unverified = UNVERIFIED_ACTIONS.has(step.action) && dispatched !== false && type !== 'stopped';
+    const unverified = UNVERIFIED_ACTIONS.has(step.action) && dispatched !== false && !['stopped', 'upload_rejected'].includes(type);
     return { type, retryable, unverified, dispatched: dispatched ?? null };
   }
 

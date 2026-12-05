@@ -3,6 +3,8 @@ const { createMediaGuard } = require('../local-workflow-agent/src/workflow/media
 const { createWorkflows } = require('../local-workflow-agent/src/workflow/workflows');
 const { chromium } = require('playwright');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   const data = { downloads: { 'https://example.test/video': {} }, file_instances: { old: { name: 'CLIP.mp4', path: '/old/CLIP.mp4', sha256: 'old' } }, upload_events: { a: { asset_id: 'old' } }, publications: {} };
@@ -30,7 +32,11 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   await assert.rejects(guard.check({ action: 'upload', filePath: '/new/a.mp4' }, { asset_id: 'new' }, { ...context, signal: controller.signal }));
   const workflows = createWorkflows({ scenarios: { prepare: x => x, prepareStep: x => x }, defaultProfile: 'Default', profiles: () => [{ directory: 'Default' }], activity, mediaGuard: guard });
   const session = workflows.connect({ profile: 'Default', clientId: 'fixture' });
-  const scenario = { steps: [{ action: 'upload', filePath: '/new/clip.mp4' }] };
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'duplicate-upload-'));
+  process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
+  const filePath = path.join(temp, 'clip.mp4');
+  fs.writeFileSync(filePath, 'upload fixture');
+  const scenario = { steps: [{ action: 'upload', filePath }] };
   workflows.start('Default', scenario); await tick();
   const run = workflows.status('Default'); assert(run.paused); assert.equal(workflows.next(session).step, null);
   assert.throws(() => workflows.resolveConfirmation('Default', run.executionId, 'stale', true));

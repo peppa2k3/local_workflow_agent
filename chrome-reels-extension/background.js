@@ -141,6 +141,26 @@ async function waitForCompletion(job, step, baseline) {
   throw stepError(`Completion condition timed out after ${timeoutMs} ms: ${step.completion.locator || step.completion.selector}${reason ? ` (${reason})` : ''}`, 'completion_timeout');
 }
 
+async function waitForMedia(job, step) {
+  const deadline = Date.now() + completionTimeout(step);
+  let status = {};
+  while (Date.now() < deadline) {
+    await checkRunning(job);
+    try {
+      status = await pageMessage(job.tabId, { type: 'uploadStatus', token: step.token }, Math.max(1, deadline - Date.now()));
+    } catch (error) {
+      if (!TRANSIENT_PAGE.test(error.message)) throw error;
+      status = {};
+    }
+    if (status.rejected) throw stepError('Website từ chối file: ' + status.reason, 'upload_rejected');
+    if (status.satisfied) return;
+    await sleepJob(job, 150);
+  }
+  throw status.identified
+    ? stepError('Website xử lý quá hạn: ' + status.reason, 'upload_processing_timeout')
+    : stepError('Chưa xác định được mục media của file đã chọn trong lượt upload này', 'upload_outcome_unknown');
+}
+
 function preflight(step) {
   const bad = message => { throw stepError(message, 'config'); };
   // The agent supplies the verified final title-only path after download publication.
@@ -182,7 +202,7 @@ async function attempt(job, step) {
     job.actionUrl = (await chrome.tabs.get(job.tabId)).url || '';
     // Content-script actions can run up to the step budget; ready/probe messages keep the short default.
     const remaining = job.deadline ? Math.max(1000, job.deadline - Date.now()) : 600000;
-    if (UNVERIFIED_ACTIONS.has(step.action) && hasResultCondition(step)) baseline = await probeCompletion(job, step);
+    if (step.action === 'click' && hasResultCondition(step)) baseline = await probeCompletion(job, step);
     if (step.action === 'click') {
       const locateUntil = Date.now() + Math.min(step.timeoutMs || 10000, remaining);
       let started;
@@ -218,7 +238,8 @@ async function attempt(job, step) {
     }
   }
   if (hasResultCondition(step)) {
-    await waitForCompletion(job, step, baseline);
+    if (step.action === 'upload') await waitForMedia(job, step);
+    else await waitForCompletion(job, step, baseline);
     await checkRunning(job, true);
     return true;
   }
@@ -233,13 +254,14 @@ async function attempt(job, step) {
 // After possible dispatch, check completion before retrying an idempotent action.
 async function execute(job, step) {
   job.token = step.token;
+  job.selectedFile = null;
   preflight(step);
   const { attempts: extra, delayMs } = retryConfig(step);
   for (let attempts = 1; ; attempts++) {
     try {
       await checkRunning(job, true);
       const confirmed = await attempt(job, step);
-      return { attempts, confirmed, stage: stageFor(step, confirmed) };
+      return { attempts, confirmed, stage: stageFor(step, confirmed), selectedFile: job.selectedFile };
     } catch (error) {
       error = job.abortReason || error;
       const failure = classify(error, step, job.dispatched);
@@ -293,16 +315,17 @@ async function poll() {
       const outcome = await execute(job, next.step);
       let pageUrl = '';
       if (next.step.action !== 'closeTab') { try { pageUrl = (await chrome.tabs.get(job.tabId)).url || ''; } catch { /* Tab may be gone; the step itself succeeded. */ } }
-      result = { ok: true, actionUrl: job.actionUrl || '', pageUrl, attempts: outcome.attempts, confirmed: outcome.confirmed, stage: outcome.stage };
+      result = { ok: true, actionUrl: job.actionUrl || '', pageUrl, ...outcome };
     } catch (error) {
       const details = error.details || classify(error, next.step, job.dispatched);
       result = { ok: false, status: details.unverified ? 'unverified' : 'failed', errorType: details.type, attempts: details.attempts || 1,
-        dispatched: details.dispatched, actionUrl: job.actionUrl || '', error: String(error.message || error) };
+        dispatched: details.dispatched, selectedFile: job.selectedFile, stage: job.selectedFile ? 'file_selected' : undefined,
+        actionUrl: job.actionUrl || '', error: String(error.message || error) };
     }
     finally {
       job.finished = true;
       clearInterval(keepAlive);
-      if (next.step.completion?.state === 'appearedThenHidden' && job.tabId != null) {
+      if (next.step.action === 'upload' && job.tabId != null) {
         chrome.tabs.sendMessage(job.tabId, { type: 'endWatch', token: next.step.token }, { frameId: 0 }).catch(() => {});
       }
     }
@@ -378,6 +401,7 @@ async function input(tabId, message, job, markDispatched) {
     await command('Input.insertText', { text: message.text });
   } else if (message.kind === 'upload') {
     await selectFile(tabId, command, message, job, markDispatched);
+    job.selectedFile = message.filePath;
   }
   return { ok: true };
 }
@@ -411,11 +435,12 @@ async function selectFile(tabId, command, message, job, markDispatched) {
       throw error;
     }
     const expected = message.filePath.split(/[\\/]/).pop();
-    const watch = await runOn(inputId, function (expected, selector) {
+    const watch = await runOn(inputId, function (expected, selector, size) {
       if (!this.isConnected || this.type !== 'file' || this.matches(':disabled') || (selector && !this.matches(selector))) return null;
       const input = this;
       const win = input.ownerDocument.defaultView;
-      const matchesFile = () => input.files?.length === 1 && input.files[0].name === expected;
+      const matchesFile = () => input.files?.length === 1 && input.files[0].name === expected &&
+        input.files[0].size > 0 && (size == null || input.files[0].size === size);
       const alreadySelected = matchesFile();
       let observed = false;
       const observe = event => { if (event.target === input && matchesFile()) observed = true; };
@@ -428,7 +453,7 @@ async function selectFile(tabId, command, message, job, markDispatched) {
           win.removeEventListener('change', observe, true);
         }
       };
-    }, [expected, chooser ? null : message.selector], false);
+    }, [expected, chooser ? null : message.selector, message.fileSize ?? null], false);
     watchId = watch.result?.objectId;
     if (!watchId) throw changed();
     if (job.abort.signal.aborted) throw abortError(job);

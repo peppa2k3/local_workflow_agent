@@ -364,17 +364,23 @@
     const deadline = Date.now() + (step.timeoutMs || 10000);
     const hasLocator = Boolean(step.locator || step.selector);
     const includeHidden = ['css', 'xpath'].includes(step.locatorType || 'css');
-    const locate = () => hasLocator ? find(step, includeHidden, false, false, deadline) : null;
+    const locate = async () => {
+      try { return hasLocator ? await find(step, includeHidden, false, false, deadline) : null; }
+      catch (error) { throw Object.assign(error, { message: 'Không xác định được input/nút chọn file: ' + error.message }); }
+    };
     let target = await locate();
     let prepared = false;
     const initialDialog = activeDialog();
     const existingInputs = new Set(document.querySelectorAll('input[type="file"]'));
     try {
-      if (target && !(target instanceof HTMLInputElement && target.type === 'file')) {
+      const associated = target && fileInputFor(target);
+      if (target && !(target instanceof HTMLInputElement && target.type === 'file') &&
+          !(associated && (target.control === associated || target.contains(associated)))) {
         const ready = await send({ type: 'input', kind: 'prepareUpload' });
         if (!ready?.ok) throw new Error(ready?.error || 'Cannot prepare file chooser');
         prepared = true;
-        target = await clickElement(step, deadline);
+        try { target = await clickElement(step, deadline); }
+        catch (error) { throw Object.assign(error, { message: 'Click mở hộp chọn file thất bại: ' + error.message }); }
       }
 
       // A chooser's CDP node is authoritative. For custom dialogs that expose an
@@ -397,8 +403,9 @@
         let response;
         try {
           if (step.completion?.state === 'appearedThenHidden') watchUpload(step.completion, step.token);
+          else if (step.completion?.selector || step.completion?.locator) startMediaCheck(step);
           response = await send({
-            type: 'input', kind: 'upload', filePath: step.filePath, chooserOpened: Boolean(status?.opened),
+            type: 'input', kind: 'upload', filePath: step.filePath, fileSize: step.fileSize, chooserOpened: Boolean(status?.opened),
             selector: marker ? `[data-local-agent-upload-id="${marker}"]` : undefined
           });
         } finally {
@@ -417,7 +424,9 @@
         }
         throw Object.assign(new Error(response?.error || 'Upload failed'), { type: response?.errorType });
       }
-      throw Object.assign(new Error('No usable file input or chooser found before upload timeout'), { type: 'element_not_actionable' });
+      throw Object.assign(new Error(prepared ? 'Quá hạn chờ filechooser hoặc input của hộp chọn file' : 'Không xác định được input[type=file]'), {
+        type: prepared ? 'filechooser_timeout' : 'upload_input_missing'
+      });
     } finally {
       if (prepared) await send({ type: 'input', kind: 'cancelUpload' });
     }
@@ -462,6 +471,44 @@
   }
 
   // Same decision rules as before, plus a reason so a timeout can say what was actually seen.
+  let mediaCheck;
+  function startMediaCheck(step) {
+    const condition = step.completion;
+    const name = step.filePath.split(/[\\/]/).pop();
+    const mediaSelector = condition.mediaSelector || '[data-file-name]';
+    const media = () => [...document.querySelectorAll(mediaSelector)].filter(row => {
+      if (row.hasAttribute('data-file-name')) return row.getAttribute('data-file-name') === name;
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) if (walker.currentNode.textContent.trim() === name) return true;
+      return false;
+    });
+    const previous = new Set(media());
+    const previousSignals = new Set(matches(condition));
+    for (const selector of [condition.rejectSelector, condition.publishSelector]) {
+      if (selector) document.querySelector(selector);
+    }
+    mediaCheck = { token: step.token, probe() {
+      const rows = media();
+      if ([...previous].some(row => !rows.includes(row))) return {};
+      const fresh = rows.filter(row => !previous.has(row));
+      if (fresh.length !== 1) return {};
+      const row = fresh[0];
+      if (condition.rejectSelector) {
+        const rejected = [row, ...row.querySelectorAll(condition.rejectSelector)].find(el => el.matches(condition.rejectSelector) && visible(el));
+        if (rejected) return { rejected: true, reason: rejected.textContent.trim() || name };
+      }
+      const signals = matches(condition).filter(el => row.contains(el) && !previousSignals.has(el) &&
+        !el.matches('img,video,picture,canvas,progress,input[type=file]'));
+      const success = condition.index === undefined ? signals.length === 1 && signals[0] : signals[condition.index];
+      if (!success || (condition.state === 'enabled' && !receivesPointer(success))) return { identified: true, reason: 'chờ trạng thái thành công của media' };
+      if (condition.publishSelector) {
+        const buttons = [...document.querySelectorAll(condition.publishSelector)].filter(visible);
+        if (buttons.length !== 1 || !receivesPointer(buttons[0])) return { identified: true, reason: 'chờ nút đăng khả dụng' };
+      }
+      return { satisfied: true };
+    } };
+  }
+
   let progressWatch;
   function watchUpload(condition, token) {
     progressWatch?.observer.disconnect();
@@ -494,8 +541,14 @@
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message.type === 'cancelPicker') { cancelPicker?.(); respond({ ok: true }); return; }
     if (message.type === 'endWatch') {
+      if (mediaCheck?.token === message.token) mediaCheck = null;
       if (progressWatch?.token === message.token) { progressWatch.observer.disconnect(); progressWatch = null; }
       respond({ ok: true }); return;
+    }
+    if (message.type === 'uploadStatus') {
+      try { respond({ ok: true, ...(mediaCheck && mediaCheck.token === message.token ? mediaCheck.probe() : {}) }); }
+      catch (error) { respond({ ok: false, error: error.message }); }
+      return;
     }
     if (message.type === 'conditionStatus') {
       try { respond({ ok: true, ...conditionStatus(message.condition, message.token) }); }

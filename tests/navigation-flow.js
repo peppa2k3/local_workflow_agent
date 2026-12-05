@@ -35,7 +35,7 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
       <script>window.richEvents=[];document.getElementById('rich').addEventListener('input',e=>richEvents.push({type:e.type,trusted:e.isTrusted}));</script>
       <input id="date" type="date"><input id="time" type="time"><input id="date-text" aria-label="Date text">
       <input id="limited-date" type="date" min="2026-10-01"><input id="readonly-date" type="date" readonly>
-      <input id="file" type="file" hidden onchange="document.getElementById('file-ready').hidden=false">
+      <input id="file" type="file" hidden onchange="const ready=document.getElementById('file-ready'); ready.dataset.fileName=this.files[0].name; setTimeout(()=>ready.hidden=false, 450)">
       <button id="upload" onclick="document.getElementById('file').click()">Upload</button><span id="file-ready" hidden>File ready</span>
       <script>window.dateEvents=[];document.getElementById('date').addEventListener('input',e=>dateEvents.push(e.type));document.getElementById('date').addEventListener('change',e=>dateEvents.push(e.type));</script>
       <button id="noop">No operation</button>
@@ -303,9 +303,10 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
         replacement.value = '';
         replacement.removeAttribute('data-local-agent-upload-id');
         replacement.addEventListener('change', () => {
+          const selectedName = replacement.files[0].name;
           replacement.value = '';
           const result = document.createElement('span');
-          result.id = 'spa-file-ready'; result.textContent = 'File accepted';
+          result.id = 'spa-file-ready'; result.dataset.fileName = selectedName; result.textContent = 'File accepted';
           replacement.replaceWith(replacement.cloneNode());
           document.body.append(result);
         }, { once: true });
@@ -318,6 +319,40 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
     assert.equal(queries, 2, 'file input was located again after replacement');
     assert.equal(uploadCommands, 1, 'the file was assigned only once');
     assert.equal(retargetedUpload.confirmed, true, 'confirmation survives the SPA clearing and replacing the file input');
+
+    const mediaStep = { action: 'upload', selector: '#file', filePath: uploadFile, waitAfterMs: 0,
+      completion: { selector: '.processed', mediaSelector: '.media-item', rejectSelector: '.rejected',
+        publishSelector: '#publish-media', stage: 'processed', timeoutMs: 1500 } };
+    for (const mode of ['wrong-file', 'thumbnail', 'rejected', 'processed']) {
+      await targetPage.evaluate(mode => {
+        document.querySelector('#media-test')?.remove();
+        const box = document.createElement('div');
+        box.id = 'media-test';
+        box.innerHTML = '<div class="media-item" data-file-name="upload.txt"><b class="processed">Done</b></div><button id="publish-media" disabled>Publish</button>';
+        document.body.prepend(box);
+        const input = document.querySelector('#file');
+        input.value = '';
+        input.onchange = () => {
+          const row = document.createElement('div');
+          row.className = 'media-item';
+          row.dataset.fileName = mode === 'wrong-file' ? 'other.mp4' : input.files[0].name;
+          row.innerHTML = '<img alt="thumbnail" width="40" height="40">';
+          box.append(row);
+          const button = box.querySelector('button');
+          button.disabled = mode === 'processed';
+          if (mode === 'rejected') row.innerHTML += '<span class="rejected">Codec unsupported</span>';
+          if (mode === 'processed' || mode === 'wrong-file') row.innerHTML += '<span class="processed">Done</span>';
+          if (mode === 'processed') setTimeout(() => { button.disabled = false; }, 450);
+        };
+      }, mode);
+      if (mode === 'processed') {
+        assert.equal((await execute(job, { ...mediaStep, token: mode })).confirmed, true);
+        assert.equal(await targetPage.locator('#publish-media').isEnabled(), true);
+      } else {
+        const type = { 'wrong-file': 'upload_outcome_unknown', thumbnail: 'upload_processing_timeout', rejected: 'upload_rejected' }[mode];
+        await assert.rejects(execute(job, { ...mediaStep, token: mode }), error => error.details.type === type && error.details.unverified === (mode !== 'rejected'));
+      }
+    }
 
     await targetPage.evaluate(() => {
       const input = document.querySelector('#file');

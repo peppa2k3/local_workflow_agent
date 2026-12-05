@@ -29,7 +29,7 @@ async function until(test) { for (let i = 0; i < 100 && !test(); i++) await tick
       { action: 'wait', ms: 5000 }
     ] });
     await until(() => !session.localPending);
-    const job = workflows.next(session, 1); workflows.result(session, { token: job.step.token, confirmed: true, stage: 'published', runId: run.runId, id: job.step.id, ok: true, actionUrl: 'https://example.test/composer' });
+    const job = workflows.next(session, 1); workflows.result(session, { token: job.step.token, selectedFile: filePath, confirmed: true, stage: 'published', runId: run.runId, id: job.step.id, ok: true, actionUrl: 'https://example.test/composer' });
     const oldPageId = session.steps[0].upload.page_id;
     assert.notEqual(oldPageId, pageId);
     const file = await activity.registerFile(filePath);

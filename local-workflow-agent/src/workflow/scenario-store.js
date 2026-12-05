@@ -57,9 +57,7 @@ function createScenarioStore(scenariosDir) {
     prepareStep: (step, uploadPath = '', runtime = {}) => {
       // Runtime file references must keep the downloaded clip even if a legacy run upload override is present.
       const dynamicFile = hasRuntime({ filePath: step.filePath, folder: step.folder, filename: step.filename });
-      const resolved = validateStep(resolveRuntime(structuredClone(step), runtime), dynamicFile ? '' : uploadPath);
-      if (dynamicFile && step.action === 'upload' && (/\.(part|ytdl|tmp)$/i.test(resolved.filePath) || !fs.statSync(resolved.filePath).size)) throw new Error('Downloaded upload file must be final and nonempty');
-      return resolved;
+      return validateStep(resolveRuntime(structuredClone(step), runtime), dynamicFile ? '' : uploadPath);
     },
     list: () => fs.readdirSync(scenariosDir).filter(name => name.endsWith('.json')).map(name => name.slice(0, -5)),
     load: name => JSON.parse(fs.readFileSync(file(name), 'utf8')),

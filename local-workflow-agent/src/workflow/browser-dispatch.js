@@ -1,4 +1,5 @@
 const { randomUUID } = require('crypto');
+const { checkUploadSource } = require('./steps/upload');
 
 function createBrowserDispatch({ scenarios, session, fail, persist }) {
   function connect(body) {
@@ -24,6 +25,17 @@ function createBrowserDispatch({ scenarios, session, fail, persist }) {
           return { ...answer, running: false };
         }
         (s.steps[s.index].warnings ||= []).push(warning);
+      }
+      if (s.currentStep.action === 'upload') {
+        try {
+          s.currentStep.fileSize = checkUploadSource(s.currentStep.filePath);
+          s.steps[s.index].source_ready = true;
+          s.steps[s.index].stage = 'source_ready';
+        } catch (error) {
+          s.errorType = s.steps[s.index].error_type = error.type;
+          fail(s, error);
+          return { ...answer, running: false };
+        }
       }
       s.awaitingFirstBrowserStep = false;
       s.connectionDeadline = 0;

@@ -96,7 +96,7 @@ async function until(test) { for (let i = 0; i < 100 && !test(); i++) await tick
     for (let index = 1; index < 6; index++) {
       const job = workflows.next(session, 1); assert.equal(job.step.id, index);
       if (index === 2) assert.equal(job.step.filePath, activity.data.downloads[source.url].filePath);
-      workflows.result(session, { runId: run.runId, id: index, token: job.step.token, confirmed: index === 2 || index === 4, stage: index === 4 ? 'published' : null, ok: index !== 5, error: 'Target not found', actionUrl: 'https://example.test/composer', pageUrl: 'https://example.test/composer' });
+      workflows.result(session, { runId: run.runId, id: index, token: job.step.token, selectedFile: job.step.filePath, confirmed: index === 2 || index === 4, stage: index === 4 ? 'published' : null, ok: index !== 5, error: 'Target not found', actionUrl: 'https://example.test/composer', pageUrl: 'https://example.test/composer' });
       if (index === 2) { assert.equal(session.steps[index].upload.state, 'file_selected'); assert.equal(Object.keys(activity.data.publications).length, 0); }
       await until(() => !session.localPending);
     }
