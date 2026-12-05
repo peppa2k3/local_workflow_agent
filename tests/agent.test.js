@@ -161,4 +161,15 @@ test('legacy bridge cannot claim a step requiring the new protocol', () => {
   assert.equal(wf.next(s).step, null);
   assert.equal(s.running, false);
 });
+test('upload with no asynchronous preparation is available on the first poll', () => {
+  const wf = createWorkflows({
+    scenarios: store, defaultProfile: 'Default', profiles: () => [{ directory: 'Default' }]
+  });
+  const session = wf.connect({ profile: 'Default', clientId: 'c' });
+  wf.start('Default', { steps: [{ action: 'upload', selector: 'input', filePath: video }] });
+  const { step } = wf.next(session, 1);
+  assert.equal(step.filePath, video);
+  assert.equal(step.selector, 'input');
+  assert.equal(session.steps[0].file_path, video);
+});
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
