@@ -337,6 +337,39 @@ Chọn máy và kịch bản trong Kho video, sau đó bấm **Giao job cho máy
 
 ### Retry, timeout và xác nhận upload (extension 4.3)
 
+Runner lưu từng lần thực hiện trong `workflow.sqlite` ở thư mục dữ liệu agent. Khóa là `runId` của bridge, `stepId` (index từ 0) và `attemptId`. Trước khi extension click hoặc đưa file vào input, agent ghi trạng thái `prepared`, ID tab và URL. Extension lưu phản hồi chưa giao trong Chrome storage. Khi kết nối lại, agent chỉ nhận kết quả của attempt còn hiệu lực.
+
+Với bridge mới (giao thức 2), agent cấp từng attempt và áp dụng `retry.attempts` cùng `retry.delayMs`. Mỗi lần extension nhận đúng một thao tác hoặc một yêu cầu đối soát chỉ đọc. Sau khi worker thay đổi hoặc agent khởi động lại, runner kiểm tra tab đã lưu trong thời hạn lượt chạy. Thiếu tab, sai origin hay thiếu bằng chứng thì bước dừng ở `unverified`. Các thao tác local đang chạy khi agent dừng vẫn giữ lịch sử gián đoạn.
+
+`target` có thể là CSS selector hoặc đối tượng locator; `successCondition` dùng cùng cấu trúc với `completion`. Ví dụ mở một menu:
+
+```json
+{
+  "action": "click",
+  "sideEffect": "menu",
+  "target": { "selector": "#options" },
+  "successCondition": { "selector": "#options-menu", "state": "visible" },
+  "timeoutMs": 10000,
+  "retry": { "attempts": 1, "delayMs": 500 }
+}
+```
+
+Menu đã mở thì bước hoàn tất ngay. Để click mở, nút phải khả dụng, có `aria-expanded="false"` và menu chưa xuất hiện. Với đăng bài, đặt `sideEffect: "publish"`. Nếu đã biết URL riêng của bài, dùng `"reconcile": {"url": "https://example.test/posts/12345"}`. Runner chỉ nhận URL khớp chính xác trong tab và origin đã lưu.
+
+Với upload hoặc bản nháp, `reconcile` có thể đối chiếu ID ổn định của chính mục đang xử lý:
+
+```json
+{
+  "selector": ".draft",
+  "attribute": "data-draft-id",
+  "value": "{{draft_id}}",
+  "successSelector": ".media-finalized",
+  "retrySelector": ".server-confirmed-no-upload"
+}
+```
+
+Chọn selector theo giao diện website. `successSelector` phải biểu thị kết quả nghiệp vụ cuối cùng trong đúng một mục khớp ID. `retrySelector` chỉ dùng cho upload khi website xác nhận có thể gửi lại an toàn; trạng thái này được kiểm tra lần nữa ngay trước khi gán file. Sau khi tiến trình agent khởi động lại, runner chỉ cho đối soát upload cũ do khóa media trong bộ nhớ đã mất. Cập nhật agent, reload extension và tải lại trang đích để dùng giao thức mới.
+
 Khởi động lại agent, Reload extension và tải lại trang đích. Các trường nâng cao là tùy chọn. Kịch bản cũ vẫn nhận CSS `selector`. Agent cấp ngân sách thời gian cho từng step và dùng token để nhận đúng kết quả. Hết hạn step hoặc lượt chạy khi chưa rõ kết quả click/upload sẽ dừng ở `unverified`. Kiểm tra trang trước khi chạy lại.
 
 - `retry.attempts` là số lần thử thêm (0–5, mặc định 0). `retry.delayMs` là khoảng chờ (0–720000 ms). Click/upload đã gửi không được tự động lặp lại.

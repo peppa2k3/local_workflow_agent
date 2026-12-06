@@ -2,6 +2,7 @@ const { validateDownload } = require('./download-video');
 const { validateSplit } = require('../../integrations/video/split-video');
 const { validateUpload } = require('./upload');
 const { validateCompletion } = require('./completion');
+const { normalizeContract } = require('./contract');
 
 const supportedActions = ['splitVideo', 'downloadVideo', 'openUrl', 'openFolder', 'wait', 'waitFor', 'click', 'type', 'setDate', 'setTime', 'scroll', 'upload', 'closeTab'];
 
@@ -37,6 +38,7 @@ function validateRetry(step) {
 function validateStep(step, uploadPath = '') {
   const warnings = [];
   if (!supportedActions.includes(step.action)) throw new Error(`Unsupported action: ${step.action}`);
+  normalizeContract(step);
   normalizeFields(step);
   if (step.action === 'setDate') {
     const value = String(step.value ?? '');

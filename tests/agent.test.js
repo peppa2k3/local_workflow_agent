@@ -190,4 +190,94 @@ test('a generic success acknowledgement cannot complete an upload', async () => 
   assert.equal(s.steps[0].state, 'unverified');
   assert.equal(s.steps[1].state, 'pending');
 });
+const { createAttemptJournal } = require('../local-workflow-agent/src/workflow/attempt-journal');
+const { DatabaseSync } = require('node:sqlite');
+
+function durableRunner(filename) {
+  const journal = createAttemptJournal(filename);
+  const wf = createWorkflows({ journal, scenarios: store, defaultProfile: 'Default', profiles: () => [{ directory: 'Default' }] });
+  const s = wf.connect({ profile: 'Default', clientId: 'bridge' });
+  const dispatch = worker => wf.next(s, 2, worker).step;
+  function reply(step, body) {
+    wf.result(s, { runId: s.runId, id: step.id, attemptId: step.attemptId, token: step.token, ...body });
+  }
+  function prepare(step) {
+    wf.prepareAttempt(s, { runId: s.runId, id: step.id, attemptId: step.attemptId, tabId: 7, url: 'https://example.test/editor' });
+  }
+  return { wf, s, dispatch, reply, prepare, close: journal.close };
+}
+
+test('restart after publish preparation restores a read-only attempt and fences the old receipt', () => {
+  const filename = path.join(dir, 'publish.sqlite');
+  const a = durableRunner(filename);
+  const url = 'https://example.test/posts/p123';
+  a.wf.start('Default', { steps: [{ action: 'click', target: '#publish', successCondition: { selector: '#posted' }, sideEffect: 'publish', reconcile: { url } }] });
+  const first = a.dispatch('worker-a');
+  assert.equal(first.selector, '#publish');
+  a.prepare(first);
+  a.close();
+  const db = new DatabaseSync(filename);
+  assert.equal(db.prepare('SELECT state FROM attempts WHERE attemptId=?').get(first.attemptId).state, 'prepared');
+  db.close();
+  const b = durableRunner(filename);
+  try {
+    const probe = b.dispatch('worker-b');
+    assert.equal(probe.mode, 'inspect');
+    assert.notEqual(probe.attemptId, first.attemptId);
+    b.reply(first, { ok: true, confirmed: true });
+    assert.equal(b.s.inFlight, true);
+    b.reply(probe, { ok: true, tabId: 7, pageUrl: url, observation: 'satisfied' });
+    assert.equal(b.s.outcome, 'succeeded');
+  } finally { b.close(); }
+});
+
+test('new worker inspects a menu before the runner authorizes another click', () => {
+  const a = durableRunner(':memory:');
+  try {
+    a.wf.start('Default', { steps: [{ action: 'click', target: '#menu', sideEffect: 'menu',
+      successCondition: { selector: '#open' }, retry: { attempts: 1, delayMs: 0 } }] });
+    const first = a.dispatch('w1');
+    a.prepare(first);
+    const probe = a.dispatch('w2');
+    assert.equal(probe.mode, 'inspect');
+    a.reply(probe, { ok: true, observation: 'closed', pageUrl: 'https://example.test/editor', tabId: 7 });
+    const second = a.dispatch('w2');
+    assert.equal(second.mode, 'execute');
+    assert.equal(second.retry.attempts, 0);
+    a.prepare(second);
+    a.reply(first, { ok: true, confirmed: true });
+    assert.equal(a.s.inFlight, true);
+    a.reply(second, { ok: true, confirmed: true });
+    assert.equal(a.s.steps[0].attempts, 2);
+  } finally { a.close(); }
+});
+
+test('ambiguous media recovery never redispatches the upload', () => {
+  const a = durableRunner(':memory:');
+  try {
+    a.wf.start('Default', { steps: [{ action: 'upload', filePath: video, target: '#file', retry: { attempts: 4 },
+      reconcile: { selector: '.draft', value: 'draft-42', attribute: 'data-id', successSelector: '.processed' } }] });
+    const first = a.dispatch('w1');
+    a.prepare(first);
+    const probe = a.dispatch('w2');
+    a.reply(probe, { ok: true, observation: 'satisfied', evidence: 'other-draft', tabId: 7, pageUrl: 'https://example.test/editor' });
+    assert.equal(a.s.steps[0].state, 'unverified');
+    assert.equal(a.dispatch('w2'), null);
+  } finally { a.close(); }
+});
+test('only a positive safe-retry observation on the bound draft authorizes another file assignment', () => {
+  const a = durableRunner(':memory:');
+  try {
+    a.wf.start('Default', { steps: [{ action: 'upload', filePath: video, target: '#file', retry: { attempts: 1, delayMs: 0 },
+      reconcile: { selector: '.draft', value: 'draft-42', attribute: 'data-id', successSelector: '.processed', retrySelector: '.empty-confirmed' } }] });
+    const first = a.dispatch('w1');
+    a.prepare(first);
+    const probe = a.dispatch('w2');
+    a.reply(probe, { ok: true, observation: 'safe_to_retry', evidence: 'draft-42', tabId: 7, pageUrl: 'https://example.test/editor' });
+    const retry = a.dispatch('w2');
+    assert.equal(retry.mode, 'execute');
+    assert.equal(retry.requireRetryProof, true);
+    assert.equal(retry.retry.attempts, 0);
+  } finally { a.close(); }
+});
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));

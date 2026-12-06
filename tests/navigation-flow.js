@@ -127,6 +127,24 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
     const typingPage = tabs.get(job.tabId).page;
     const typingTab = tabs.get(job.tabId);
     const store = createScenarioStore(temp);
+    await typingPage.evaluate(() => {
+      const box = document.createElement('div');
+      box.innerHTML = '<button id="menu-toggle" aria-expanded="false">Menu</button><span id="menu-list" hidden>Options</span>';
+      document.body.prepend(box);
+      box.querySelector('button').onclick = event => {
+        window.menuClicks = (window.menuClicks || 0) + 1;
+        box.querySelector('span').hidden = !box.querySelector('span').hidden;
+        event.target.setAttribute('aria-expanded', String(!box.querySelector('span').hidden));
+      };
+    });
+    const menu = { action: 'click', sideEffect: 'menu', selector: '#menu-toggle', completion: { selector: '#menu-list' } };
+    await execute(job, menu);
+    await execute(job, menu);
+    assert.equal(await typingPage.evaluate(() => window.menuClicks), 1, 'an already-open menu must not be toggled closed');
+    const inspect = vm.runInContext('inspectAttempt', context);
+    const observation = await inspect(job, { ...menu, originUrl: base });
+    assert.equal(observation.observation, 'satisfied');
+    assert.equal(await typingPage.evaluate(() => window.menuClicks), 1, 'reconciliation only observes the page');
     await assert.rejects(execute(job, { action: 'click', selector: '.indexed-click', timeoutMs: 400 }),
       error => error.details.type === 'element_ambiguous' && error.details.dispatched === false);
     assert.equal(await typingPage.evaluate(() => window.indexedClicked), undefined);

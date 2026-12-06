@@ -1,8 +1,9 @@
 importScripts('step-policy.js');
-const { stepError, retryConfig, completionTimeout, classify, stageFor, hasResultCondition, UNVERIFIED_ACTIONS } = StepPolicy;
+const { stepError, retryConfig, completionTimeout, classify, stageFor, hasResultCondition } = StepPolicy;
 const base = 'http://127.0.0.1:34719';
 const fileChoosers = new Map();
 const debuggerTabs = new Set();
+const workerId = crypto.randomUUID();
 chrome.debugger.onDetach?.addListener(source => { debuggerTabs.delete(source.tabId); fileChoosers.delete(source.tabId); });
 let polling = false;
 let activeJob = null;
@@ -78,7 +79,9 @@ async function checkRunning(job, force = false) {
     if (++job.stateFailures >= 5) { const failure = stepError('Mất kết nối tới local agent', 'agent_unreachable'); abortJob(job, failure); throw failure; }
     return;
   }
-  if (!state.running || state.runId !== job.runId) { const stopped = stepError('Stopped', 'stopped'); abortJob(job, stopped); throw stopped; }
+  if (!state.running || state.runId !== job.runId || (job.attemptId && state.attemptId !== job.attemptId)) {
+    const stopped = stepError('Stopped', 'stopped'); abortJob(job, stopped); throw stopped;
+  }
 }
 
 async function pageMessage(tabId, message, timeoutMs = 15000) {
@@ -200,9 +203,13 @@ async function attempt(job, step) {
     await waitForPage(job, { navigationTimeoutMs: step.navigationTimeoutMs, settleMs: 0 });
     await checkRunning(job, true);
     job.actionUrl = (await chrome.tabs.get(job.tabId)).url || '';
+    if (step.attemptId && ['click', 'upload'].includes(step.action)) {
+      await call('/attempt/prepare', { runId: job.runId, id: step.id, attemptId: step.attemptId, tabId: job.tabId, url: job.actionUrl }, job.client);
+    }
     // Content-script actions can run up to the step budget; ready/probe messages keep the short default.
     const remaining = job.deadline ? Math.max(1000, job.deadline - Date.now()) : 600000;
     if (step.action === 'click' && hasResultCondition(step)) baseline = await probeCompletion(job, step);
+    if (step.sideEffect === 'menu' && baseline?.satisfied) return true;
     if (step.action === 'click') {
       const locateUntil = Date.now() + Math.min(step.timeoutMs || 10000, remaining);
       let started;
@@ -254,6 +261,7 @@ async function attempt(job, step) {
 // After possible dispatch, check completion before retrying an idempotent action.
 async function execute(job, step) {
   job.token = step.token;
+  job.retryProofStep = step.requireRetryProof ? step : null;
   job.selectedFile = null;
   preflight(step);
   const { attempts: extra, delayMs } = retryConfig(step);
@@ -278,11 +286,29 @@ async function execute(job, step) {
   }
 }
 
+async function inspectAttempt(job, step) {
+  job.token = step.token;
+  await checkRunning(job, true);
+  if (!Number.isInteger(job.tabId) || !step.originUrl) return { observation: 'unknown' };
+  const tab = await chrome.tabs.get(job.tabId);
+  if (new URL(tab.url).origin !== new URL(step.originUrl).origin) return { observation: 'unknown' };
+  if (step.reconcile?.url) return { observation: tab.url === step.reconcile.url ? 'satisfied' : 'unknown', evidence: tab.url, stage: step.completion?.stage };
+  await waitForPage(job, { navigationTimeoutMs: step.timeoutMs || 10000, settleMs: 0 });
+  const reply = await pageMessage(job.tabId, { type: 'inspectAttempt', step });
+  return { observation: reply.observation, evidence: reply.evidence, stage: step.completion?.stage };
+}
+
 async function poll() {
   if (polling || activeJob) return;
   polling = true;
   try {
     const client = await identity();
+    const receiptKey = 'workflowReceipt:' + client.profile;
+    const pending = (await chrome.storage.local.get(receiptKey))[receiptKey];
+    if (pending) {
+      await call('/result', pending, client);
+      await chrome.storage.local.remove(receiptKey);
+    }
     const pick = await call('/pick/next', {}, client);
     if (pick.active) {
       const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -297,7 +323,7 @@ async function poll() {
       try { await pageMessage(lastPick.tabId, { type: 'cancelPicker', id: lastPick.id }); } catch { /* The picked tab may have navigated. */ }
       lastPick = null;
     }
-    const next = await call('/next', { stepProtocol: 1 }, client);
+    const next = await call('/next', { stepProtocol: 2, workerId }, client);
     if (next.paused || !next.step) return; // The agent waits for confirmation from a dashboard.
     if (!next.step.token || !Number.isFinite(next.step.budgetMs)) {
       await call('/result', { ok: false, id: next.step.id, runId: next.runId, error: 'Khởi động lại agent phiên bản hỗ trợ extension 4.3.' }, client);
@@ -306,13 +332,13 @@ async function poll() {
     const budgetMs = next.step.budgetMs;
     // The agent owns the step budget. The extension stops 10 s earlier, so its descriptive error
     // (and the result) reaches the agent before the agent's own deadline fires.
-    const job = { client, runId: next.runId, tabId: next.tabId, abort: new AbortController(), budgetMs, stateFailures: 0, dispatched: false,
+    const job = { client, runId: next.runId, tabId: next.tabId, attemptId: next.step.attemptId, abort: new AbortController(), budgetMs, stateFailures: 0, dispatched: false,
       deadline: budgetMs ? Date.now() + Math.max(5000, budgetMs - 10000) : 0 };
     activeJob = job;
     const keepAlive = setInterval(() => { checkRunning(job, true).catch(error => abortJob(job, error)); }, 1000);
     let result;
     try {
-      const outcome = await execute(job, next.step);
+      const outcome = next.step.mode === 'inspect' ? await inspectAttempt(job, next.step) : await execute(job, next.step);
       let pageUrl = '';
       if (next.step.action !== 'closeTab') { try { pageUrl = (await chrome.tabs.get(job.tabId)).url || ''; } catch { /* Tab may be gone; the step itself succeeded. */ } }
       result = { ok: true, actionUrl: job.actionUrl || '', pageUrl, ...outcome };
@@ -329,10 +355,13 @@ async function poll() {
         chrome.tabs.sendMessage(job.tabId, { type: 'endWatch', token: next.step.token }, { frameId: 0 }).catch(() => {});
       }
     }
+    const receipt = { ...result, runId: job.runId, id: next.step.id, token: next.step.token, attemptId: job.attemptId, tabId: job.tabId };
+    await chrome.storage.local.set({ [receiptKey]: receipt });
     // Retry acknowledgement without repeating a potentially destructive action.
     for (let attempt = 0; attempt < 6; attempt++) {
       try {
-        await call('/result', { ...result, runId: job.runId, id: next.step.id, token: next.step.token, tabId: job.tabId }, client, 10000);
+        await call('/result', receipt, client, 10000);
+        await chrome.storage.local.remove(receiptKey);
         break;
       } catch (error) { if (attempt === 5) throw error; await sleep(500 * (attempt + 1)); }
     }
@@ -457,6 +486,11 @@ async function selectFile(tabId, command, message, job, markDispatched) {
     watchId = watch.result?.objectId;
     if (!watchId) throw changed();
     if (job.abort.signal.aborted) throw abortError(job);
+    if (job.retryProofStep) {
+      const proof = await pageMessage(tabId, { type: 'inspectAttempt', step: job.retryProofStep });
+      if (proof.observation !== 'safe_to_retry' || proof.evidence !== job.retryProofStep.reconcile.value)
+        throw stepError('Trạng thái cho phép gửi lại file đã thay đổi', 'retry_proof_changed');
+    }
     markDispatched();
     await command('DOM.setFileInputFiles', { objectId: inputId, files: [message.filePath] });
     const checked = await runOn(watchId, function () { return this.selected(); });

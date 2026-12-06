@@ -8,18 +8,23 @@ const { linkUpload, beginUpload } = require('./steps/upload');
 const { runDownload } = require('./steps/download-video');
 const { runSplit } = require('./steps/split-video');
 
-function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmations = () => false, onChange = () => {}, openProfile, openFolder, downloadVideo, activity, prepareUpload, mediaGuard }) {
+function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesConfirmations = () => false, onChange = () => {}, openProfile, openFolder, downloadVideo, activity, prepareUpload, mediaGuard }) {
   const sessions = new Map();
   const completed = new Map();
+  const recovery = new Map((journal?.recover() || []).map(saved => [saved.profile, saved]));
   const { confirm, resolveConfirmation } = createConfirmations({ session, persist, stop, status, sharesConfirmations });
-  const { connect, next } = createBrowserDispatch({ scenarios, session, fail, persist });
+  const { connect, next, prepareAttempt } = createBrowserDispatch({ scenarios, session, fail, persist });
   const { result, stepFailed } = createBrowserResults({ endStep, persist, advance, fail, expire, activity });
 
   activity?.onPageRemap?.(remap => {
     for (const s of sessions.values()) remap(s);
     for (const run of completed.values()) remap(run);
   });
-  function persist(s) { if (activity && s.executionId) activity.saveRun(runStatus(s)); }
+  function persist(s) {
+    if (!s.executionId) return;
+    journal?.save(s);
+    activity?.saveRun(runStatus(s));
+  }
   function endStep(s, state, error = '') {
     const record = s.steps?.[s.index];
     if (!record || !['running', 'pending'].includes(record.state)) return;
@@ -39,10 +44,14 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
     while (completed.size > 200) completed.delete(completed.keys().next().value);
   }
   function getRun(id) {
+    for (const saved of recovery.values()) {
+      if (saved.executionId === id && profiles().some(item => item.directory === saved.profile)) session(saved.profile);
+    }
     for (const s of sessions.values()) if (s.running && s.executionId === id) return runStatus(s);
     return completed.has(id) ? structuredClone(completed.get(id)) : activity?.readRun(id) || null;
   }
   function stopRun(id) {
+    getRun(id);
     for (const s of sessions.values()) if (s.running && s.executionId === id) { stop(s.profile); return getRun(id); }
     return getRun(id);
   }
@@ -53,7 +62,13 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
       inFlight: false, localPending: false, clientId: null, lastContact: 0,
       error: '', tabId: null, deadline: 0, controller: new AbortController(), picker: { id: 0, active: false, result: null }
     });
-    return sessions.get(profile);
+    const s = sessions.get(profile);
+    if (recovery.has(profile)) {
+      Object.assign(s, recovery.get(profile), { running: true, restored: true, inFlight: false, localPending: false, pendingMode: 'inspect',
+        awaitingFirstBrowserStep: false, outcome: 'running', requireToken: true });
+      recovery.delete(profile);
+    }
+    return s;
   }
   function status(profile) {
     const s = session(profile);
@@ -88,7 +103,10 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
       while (s.running && s.runId === runId && s.index < s.workflow.steps.length) {
         s.currentStep = null;
         const record = s.steps[s.index];
-        Object.assign(record, { state: 'running', started_at: new Date().toISOString() });
+        s.attempt = { id: randomUUID(), state: 'started' };
+        s.pendingMode = null;
+        s.retryAt = 0;
+        Object.assign(record, { state: 'running', attemptId: s.attempt.id, started_at: new Date().toISOString() });
         s.stepStartedAt = Date.now(); persist(s);
         const step = scenarios.prepareStep(s.workflow.steps[s.index], s.uploadPath, s.runtime);
         s.currentStep = step;
@@ -142,7 +160,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
     if (s.running) throw new Error('Stop this profile before starting another scenario');
     const workflow = scenarios.prepare(overrideVariables(scenario, variables), uploadPath);
     stop(profile);
-    Object.assign(s, { workflow, remote, scenarioName: scenarioName || scenario.name || null, uploadPath, currentStep: null, currentUrl: '', uploadFile: null,
+    Object.assign(s, { workflow, remote, restored: false, attempt: null, pendingMode: null, retryAt: 0, scenarioName: scenarioName || scenario.name || null, uploadPath, currentStep: null, currentUrl: '', uploadFile: null,
       steps: workflow.steps.map((step, index) => ({ index, number: index + 1, action: step.action, label: step.label?.trim() || `Bước ${index + 1}`,
         state: 'pending', started_at: null, ended_at: null, error: '' })),
       awaitingFirstBrowserStep: true, connectionDeadline: 0, runtime: {}, index: 0, download: null, error: '', errorType: '', tabId: null, openedTabIds: [], running: true, startedAt: Date.now(), endedAt: null, lastStepMs: null });
@@ -157,7 +175,11 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
   function expire() {
     for (const s of sessions.values()) {
       const runExpired = Date.now() > s.runDeadline;
-      if (s.running && !s.inFlight && runExpired) { fail(s, 'Workflow execution timed out'); continue; }
+      if (s.running && !s.inFlight && runExpired) {
+        if (s.pendingMode === 'inspect') stepFailed(s, { status: 'unverified', errorType: 'run_timeout', error: 'Hết hạn trước khi đối soát xong' }, false);
+        else fail(s, 'Workflow execution timed out');
+        continue;
+      }
       if (s.running && s.awaitingFirstBrowserStep && !s.localPending) {
         if (s.connectionDeadline && Date.now() >= s.connectionDeadline) {
           fail(s, `Extension chưa kết nối với ${s.profile} sau 60 giây. Kiểm tra extension và profile trong Extension options.`);
@@ -166,6 +188,13 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
         ensureProfile(s);
       }
       if (s.running && s.inFlight && (runExpired || Date.now() > s.deadline)) {
+        if (!runExpired && s.attempt?.managed && s.attempt.mode === 'execute' && (s.currentStep.reconcile || s.currentStep.sideEffect === 'menu')) {
+          s.attempt.state = 'unverified';
+          s.pendingMode = 'inspect';
+          s.inFlight = false;
+          persist(s);
+          continue;
+        }
         // The extension is silent: the action may or may not have run, so a click/upload is "unverified".
         const risky = ['click', 'upload'].includes(s.currentStep?.action);
         stepFailed(s, { ok: false, status: risky ? 'unverified' : 'failed', errorType: runExpired ? 'run_timeout' : 'agent_timeout', dispatched: null,
@@ -176,7 +205,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, sharesConfirmati
   function usesScenario(name) {
     return [...sessions.values()].some(s => s.running && s.scenarioName === name);
   }
-  return { resolveConfirmation, usesScenario, session, status, start, stop, connect, next, result, expire, getRun, stopRun,
+  return { resolveConfirmation, usesScenario, session, status, start, stop, connect, next, prepareAttempt, result, expire, getRun, stopRun,
     listRuns: profile => activity ? activity.listRuns(profile) : [...completed.values()].filter(run => !profile || run.profile === profile).reverse() };
 }
 

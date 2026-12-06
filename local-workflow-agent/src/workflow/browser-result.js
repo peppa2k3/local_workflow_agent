@@ -1,5 +1,6 @@
 const { recordUploadResult } = require('./steps/upload');
 const { updateTabs } = require('./steps/tabs');
+const { decideNextAttempt, validObservation } = require('./attempt-policy');
 
 function createBrowserResults({ endStep, persist, advance, fail, expire, activity }) {
   // A definite failure stops the run unless the step opted in with onError: 'continue'. An unverified
@@ -30,17 +31,44 @@ function createBrowserResults({ endStep, persist, advance, fail, expire, activit
   function result(s, body) {
     if (!s.running || !s.inFlight || body.runId !== s.runId || body.id !== s.index) return;
     if ((s.requireToken || body.token !== undefined) && body.token !== s.stepToken) return; // Response to an earlier dispatch.
+    if (s.attempt.managed && body.attemptId !== s.attempt.id) return;
     if (Date.now() > s.deadline || Date.now() > s.runDeadline) { expire(); return; }
     s.inFlight = false;
-    if (typeof body.actionUrl === 'string') s.steps[s.index].action_url = body.actionUrl;
-    if (Number.isInteger(body.attempts)) s.steps[s.index].attempts = body.attempts;
     const selectedFile = s.currentStep.action === 'upload' && body.token === s.stepToken && body.selectedFile === s.currentStep.filePath;
     if (selectedFile) s.steps[s.index].file_selected = true;
+    let reconciled = false;
+    if (s.attempt.managed) {
+      const record = s.steps[s.index];
+      body = { ...body, attempts: record.attempts };
+      if (body.ok && s.attempt.mode === 'execute' && ['click', 'upload'].includes(s.currentStep.action) && !s.attempt.prepared) {
+        body = { ...body, ok: false, status: 'unverified', errorType: 'missing_prepare', error: 'Thiếu xác nhận chuẩn bị từ runner' };
+      }
+      if (s.attempt.mode === 'inspect') {
+        reconciled = body.ok && validObservation(s, body);
+        if (!reconciled) body = { ...body, ok: false, status: 'unverified', errorType: 'outcome_unknown',
+          error: 'Chưa đủ bằng chứng xác nhận kết quả của attempt trước.' };
+        else {
+          record.reconciled = { attemptId: s.attempt.id, evidence: body.evidence || body.pageUrl };
+          body.confirmed = true;
+        }
+      }
+      const mode = decideNextAttempt(s, body);
+      if (mode) {
+        s.attempt.state = mode === 'inspect' ? 'unverified' : 'retryable';
+        s.attempt.error = body.error;
+        s.pendingMode = mode;
+        s.retryAt = Date.now() + (mode === 'execute' ? (s.currentStep.retry?.delayMs ?? 1000) : 0);
+        persist(s);
+        return;
+      }
+    }
+    if (typeof body.actionUrl === 'string') s.steps[s.index].action_url = body.actionUrl;
+    if (Number.isInteger(body.attempts)) s.steps[s.index].attempts = body.attempts;
     if (!body.ok) return stepFailed(s, body, true);
     const { action, completion } = s.currentStep;
     const risky = ['click', 'upload'].includes(action);
     const positiveRequired = action === 'upload' || Boolean(completion?.stage);
-    const confirmed = body.confirmed === true && (action !== 'upload' || selectedFile) && (!risky ||
+    const confirmed = reconciled || body.confirmed === true && (action !== 'upload' || selectedFile) && (!risky ||
       (Boolean(completion?.locator || completion?.selector) &&
         (!positiveRequired || !completion.state || ['visible', 'enabled'].includes(completion.state))));
     Object.assign(s.steps[s.index], { stage: body.stage || null, verification: confirmed ? 'confirmed' : 'not_verified' });

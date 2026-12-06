@@ -11,6 +11,7 @@ const { chooseFile } = require('./integrations/chrome/file-picker');
 const { createProfileCache } = require('./integrations/chrome/profiles');
 const { inspectVideo, downloadVideo } = require('./integrations/video/video-download');
 const { createWorkflows } = require('./workflow/workflows');
+const { createAttemptJournal } = require('./workflow/attempt-journal');
 const { createAutomationApi } = require('./http/automation-api');
 const { createActivityStore } = require('./storage/activity-store');
 const { createCachedDownloader } = require('./storage/download-cache');
@@ -36,7 +37,7 @@ const mongoSync = createMongoSync(activity, { settings: mongoSettings });
 const content = createContentApi({ mongo: mongoSync, activity, readBody });
 const mediaGuard = createMediaGuard({ activity, mongo: mongoSync });
 const cachedDownloader = createCachedDownloader(activity, downloadVideo);
-const workflows = createWorkflows({ sharesConfirmations: (profile, scenario) => remote.sharesConfirmations(profile, scenario), onChange: () => remote.activityChanged(), scenarios, defaultProfile: profile, profiles, activity, mediaGuard, openProfile, prepareUpload: content.prepareUpload, async downloadVideo(step, signal, context) {
+const workflows = createWorkflows({ journal: createAttemptJournal(path.join(dataDir, 'workflow.sqlite')), sharesConfirmations: (profile, scenario) => remote.sharesConfirmations(profile, scenario), onChange: () => remote.activityChanged(), scenarios, defaultProfile: profile, profiles, activity, mediaGuard, openProfile, prepareUpload: content.prepareUpload, async downloadVideo(step, signal, context) {
   if (isClip(step.url)) {
     const clip = await downloadVideo(step, signal);
     const file = await activity.registerFile(clip.filePath, { duration: clip.duration, tag: step.folderTag || 'automation', signal });
@@ -272,18 +273,19 @@ const server = http.createServer(async (request, response) => {
       }
       return json(404, { error: 'Not found' });
     }
-    if (request.method !== 'POST' || !['/next', '/result', '/state', '/pick/next', '/pick/result'].includes(route)) {
+    if (request.method !== 'POST' || !['/next', '/attempt/prepare', '/result', '/state', '/pick/next', '/pick/result'].includes(route)) {
       return json(404, { error: 'Not found' });
     }
     const body = await readBody(request);
     const s = workflows.connect(body);
-    if (route === '/next') return json(200, workflows.next(s, body.stepProtocol));
+    if (route === '/next') return json(200, workflows.next(s, body.stepProtocol, body.workerId));
+    if (route === '/attempt/prepare') workflows.prepareAttempt(s, body);
     if (route === '/result') workflows.result(s, body);
     if (route === '/pick/next') return json(200, s.picker);
     if (route === '/pick/result' && s.picker.active && body.id === s.picker.id) {
       s.picker.active = false; s.picker.result = body.locator || null;
     }
-    return json(200, { running: s.running, runId: s.runId, ok: true });
+    return json(200, { running: s.running, runId: s.runId, attemptId: s.inFlight ? s.stepToken : null, ok: true });
   } catch (error) {
     return json(error.status || 400, { error: String(error.message || error) });
   }

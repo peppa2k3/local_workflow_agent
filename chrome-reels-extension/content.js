@@ -545,6 +545,38 @@
       if (progressWatch?.token === message.token) { progressWatch.observer.disconnect(); progressWatch = null; }
       respond({ ok: true }); return;
     }
+    if (message.type === 'inspectAttempt') {
+      const step = message.step;
+      let observation = 'unknown', evidence;
+      try {
+        if (location.origin === new URL(step.originUrl).origin) {
+          if (step.sideEffect === 'menu') {
+            const status = conditionStatus(step.completion);
+            if (status.satisfied) observation = 'satisfied';
+            else {
+              const targets = matches(step);
+              const target = step.index === undefined ? targets.length === 1 && targets[0] : targets[step.index];
+              if (status.matched === 0 && target && target.getAttribute('aria-expanded') === 'false' && receivesPointer(target)) observation = 'closed';
+            }
+          } else if (step.reconcile) {
+            const proof = step.reconcile;
+            const items = [...document.querySelectorAll(proof.selector)].filter(el => el.getAttribute(proof.attribute) === proof.value);
+            const success = items.length === 1 && [...items[0].querySelectorAll(proof.successSelector)].some(visible);
+            if (success) {
+              const publish = step.completion?.publishSelector;
+              const buttons = publish ? [...document.querySelectorAll(publish)].filter(visible) : [];
+              if (!publish || (buttons.length === 1 && receivesPointer(buttons[0]))) {
+                observation = 'satisfied'; evidence = proof.value;
+              }
+            } else if (items.length === 1 && proof.retrySelector && [...items[0].querySelectorAll(proof.retrySelector)].some(visible)) {
+              observation = 'safe_to_retry'; evidence = proof.value;
+            }
+          }
+        }
+        respond({ ok: true, observation, evidence });
+      } catch (error) { respond({ ok: false, error: error.message }); }
+      return;
+    }
     if (message.type === 'uploadStatus') {
       try { respond({ ok: true, ...(mediaCheck && mediaCheck.token === message.token ? mediaCheck.probe() : {}) }); }
       catch (error) { respond({ ok: false, error: error.message }); }
@@ -571,6 +603,11 @@
         return;
       }
       const point = pending?.clickId === message.clickId && !cancelled && sameClickTarget(pending) && pointerPoint(pending.element);
+      if (point && pending.step.sideEffect === 'menu' &&
+          (conditionStatus(pending.step.completion).matched !== 0 || pending.element.getAttribute('aria-expanded') !== 'false')) {
+        respond({ ok: false, error: 'Menu đã mở hoặc thiếu tín hiệu cho phép mở', errorType: 'menu_state_changed', dispatched: false });
+        return;
+      }
       if (!point || point.x !== pending.x || point.y !== pending.y) {
         if (pending?.clickId === message.clickId) pendingClick = null;
         respond({ ok: false, error: 'Click target changed before dispatch', errorType: 'target_changed', dispatched: false });

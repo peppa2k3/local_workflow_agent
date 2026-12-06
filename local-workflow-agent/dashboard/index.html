@@ -687,6 +687,17 @@ function render() {
       ['completion.rejectSelector', 'CSS báo lỗi trong mục media', 'text'],
       ['completion.publishSelector', 'CSS nút đăng phải khả dụng (tùy chọn)', 'text']
     );
+    if (step.action === 'click' || step.action === 'upload') {
+      if (step.action === 'click') optionalFields.push(['sideEffect', 'Tác động của click (menu hoặc publish)', 'text']);
+      optionalFields.push(
+        ['reconcile.selector', 'CSS mục media hoặc bản nháp cần đối soát', 'text'],
+        ['reconcile.attribute', 'Thuộc tính chứa ID', 'text'],
+        ['reconcile.value', 'ID duy nhất của media hoặc bản nháp', 'text'],
+        ['reconcile.successSelector', 'CSS trạng thái thành công bên trong mục', 'text']
+      );
+      if (step.action === 'click') optionalFields.push(['reconcile.url', 'URL chính xác của bài đã đăng', 'text']);
+      else optionalFields.push(['reconcile.retrySelector', 'CSS xác nhận bản nháp cho phép gửi lại file', 'text']);
+    }
     for (const [key, label, type] of [...actions[step.action].fields, ...optionalFields]) {
       if (step.action === 'splitVideo') {
         if (step.mode === 'byDuration' && ['count', 'cutPoints'].includes(key)) continue;
@@ -699,6 +710,7 @@ function render() {
       container.append(field(label, value ?? (type === 'locatorType' ? 'css' : type === 'conditionState' ? 'visible' : type === 'dateFormat' ? 'DD/MM/YYYY' : ''), type, value => {
         const target = child ? (step[parent] ||= {}) : step;
         if (value === undefined || value === '') delete target[child || parent]; else target[child || parent] = value;
+        if (parent === 'reconcile' && !Object.keys(target).length) delete step.reconcile;
         if (step.action === 'splitVideo' && ['mode', 'cutMode'].includes(key)) {
           if (step.mode === 'byDuration') delete step.cutPoints;
           render();
@@ -727,6 +739,19 @@ async function load(name) {
   variableDrafts = Object.entries(scenario.variables || {}).map(([name, value]) => ({ name, value: String(value) })); renderVariables();
   pickId = null; pickTargetIndex = null;
   for (const step of scenario.steps) {
+    if (step.successCondition) { step.completion = step.successCondition; delete step.successCondition; }
+    if (step.target) {
+      if (typeof step.target === 'string') {
+        const field = { openUrl: 'url', downloadVideo: 'url', openFolder: 'path' }[step.action] || 'selector';
+        step[field] = step.target;
+        if (field === 'selector') delete step.locator;
+      } else {
+        for (const field of ['locator', 'selector', 'locatorType', 'index', 'role']) {
+          if (step.target[field] !== undefined) step[field] = step.target[field];
+        }
+      }
+      delete step.target;
+    }
     if (step.selector && !step.locator) { step.locatorType = 'css'; step.locator = step.selector; delete step.selector; }
   }
   render(); notice(`Đã mở ${name}.json`);
