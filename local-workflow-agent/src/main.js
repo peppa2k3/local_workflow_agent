@@ -136,8 +136,8 @@ const server = http.createServer(async (request, response) => {
         }
       }
       if (request.method === 'POST' && route === '/api/scanner/results') {
-        const { ids, operation } = await readBody(request);
-        const changed = scanner.manageResults(ids, operation);
+        const { ids, operation, topic } = await readBody(request);
+        const changed = scanner.manageResults(ids, operation, topic);
         return json(200, { changed, rows: scanner.status().rows });
       }
       if (route === '/api/scanner/export' && request.method === 'GET') return json(200, scanner.exportVideos());

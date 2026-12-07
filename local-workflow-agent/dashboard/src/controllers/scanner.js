@@ -18,6 +18,9 @@ const checkFilters = Object.entries(checkNames).map(([key, name]) => {
 });
 let results = [], page = 1, visibleIds = [], revision = 0, editing = false;
 const selected = new Set();
+const topicOptions = document.createElement('datalist');
+topicOptions.id = 'scanner-topic-options';
+document.body.append(topicOptions);
 const reviewOptions = [['pass','Đánh dấu đạt'], ['reject','Đánh dấu không đạt'], ['auto','Dùng kết quả tự động']];
 $('bulkOperation').append(...[...reviewOptions, ['delete','Xóa kết quả local']].map(([value, text]) => new Option(text, value)));
 
@@ -112,13 +115,13 @@ function updateResults(rows) {
   for (const id of selected) if (!ids.has(id)) selected.delete(id);
   renderRows();
 }
-async function manageResults(ids, operation) {
+async function manageResults(ids, operation, topic) {
   if (editing || !ids.length) return;
   if (operation === 'delete' && !await window.askConfirmation('Xóa ' + ids.length + ' kết quả khỏi Scanner local?')) return;
   editing = true;
   updateSelection();
   try {
-    const { changed, rows } = await api('results', { ids, operation });
+    const { changed, rows } = await api('results', { ids, operation, topic });
     revision++;
     for (const id of ids) selected.delete(id);
     updateResults(rows);
@@ -130,6 +133,11 @@ async function manageResults(ids, operation) {
   } finally { editing = false; updateSelection(); }
 }
 function renderStatus(s) {
+    const codes = (s.topics || []).map(topic => topic.code);
+    if (topicOptions.dataset.codes !== JSON.stringify(codes)) {
+      topicOptions.dataset.codes = JSON.stringify(codes);
+      topicOptions.replaceChildren(...codes.map(code => new Option(code, code)));
+    }
     enabled = s.enabled;
     $('toggle').disabled = false;
     $('resetQuota').disabled = resettingQuota;
@@ -145,7 +153,7 @@ async function refresh() {
     const requestedRevision = revision;
     const s = await api('status');
     if (!resettingQuota && requestedRevision === revision) renderStatus(s);
-    if (requestedRevision === revision) updateResults(s.rows);
+    if (requestedRevision === revision && !document.activeElement?.matches('.scanner-review-editor input, .scanner-review-editor select')) updateResults(s.rows);
   } finally { refreshing = false; }
 }
 function renderRows() {
@@ -233,7 +241,10 @@ function renderRows() {
       open.rel = 'noopener noreferrer';
       heading.append(open);
     } else heading.append(textElement('span', 'Không có URL video', 'scanner-missing-url'));
-    const evaluation = ['pending', 'synced'].includes(row.status) ? 'pass' : row.status;
+    const measurements = row.review === 'pass' ? Object.values(row.checks || {}) : [];
+    const evaluation = ['pending', 'synced'].includes(row.status)
+      ? measurements.some(check => check.status === 'reject') ? 'reject' : measurements.some(check => check.status === 'unknown') ? 'unknown' : 'pass'
+      : row.status;
     badges.append(textElement('span', labels[evaluation] || evaluation || '—', 'badge scanner-status-' + evaluation));
     if (['pending', 'synced'].includes(row.status)) {
       const state = row.status === 'pending' && row.review === 'reject' ? 'Tạm giữ gửi' : labels[row.status];
@@ -274,11 +285,19 @@ function renderRows() {
     review.value = row.review || 'auto';
     label.append('Đánh giá thủ công', review);
     editor.append(label);
+    const topic = document.createElement('input'), topicLabel = document.createElement('label');
+    topic.value = row.type_topic || '';
+    topic.setAttribute('list', topicOptions.id);
+    topic.placeholder = 'Ví dụ: gia-dinh';
+    topic.maxLength = 64;
+    topicLabel.append('Mã chủ đề', topic);
+    editor.append(topicLabel);
     detail.append(editor);
     const hint = document.createElement('small');
-    hint.textContent = 'Chỉ video đạt kiểm tra tự động mới được gửi. Đánh dấu không đạt sẽ tạm giữ video đang chờ gửi.';
+    hint.textContent = 'Đánh dấu đạt để gửi video lên Control Server. Mã chủ đề dùng chữ thường, số, gạch ngang hoặc gạch dưới.';
     detail.append(hint);
-    buttonFor('Lưu đánh giá', () => manageResults([row.video_id], review.value));
+    buttonFor('Lưu đánh giá', () => manageResults([row.video_id], review.value,
+      topic.value.trim() === (row.type_topic || '') ? undefined : topic.value.trim()));
     buttonFor('Xóa kết quả', () => manageResults([row.video_id], 'delete'), 'danger');
     function buttonFor(text, fn, style = '') {
       const control = document.createElement('button');

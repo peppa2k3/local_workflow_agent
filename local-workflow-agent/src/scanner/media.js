@@ -11,8 +11,8 @@ async function inspect(id, signal) {
 }
 
 async function download(record, directory, signal, sourceArgs = ['--', record.video_url]) {
-  const height = Math.min(record.resolution.width, record.resolution.height);
-  const videoFilter = '[width>=' + height + '][height>=' + height + ']';
+  const height = record.resolution ? Math.min(record.resolution.width, record.resolution.height) : 0;
+  const videoFilter = height ? '[width>=' + height + '][height>=' + height + ']' : '';
   const audioFilter = "[language~='(?i)^vi(?:-|$)']";
   const format = 'bv' + videoFilter + '+ba' + audioFilter + '/b' + videoFilter + audioFilter;
   // Use the checked Vietnamese topic/title, even if the extractor later localizes its title differently.

@@ -64,6 +64,19 @@ const c = require('../control-server/shared/remote-protocol');
     assert.equal(rows.length,2); assert(rows.every(r=>!r.used && r.similar_title && !r.job_ids.length));
     assert.equal((await client('/api/scanner/videos?q=no-match')).total,0);
     assert.equal((await bob('/api/scanner/videos')).total,1);
+    const manual = {...otherVideo('abcdef12347'), content_hash:undefined, manual_review:'pass', resolution:null,
+      subtitle_languages:[], type_topic:'phim-moi', checks:{...payload.checks, keyword:{status:'reject',reason:'Không khớp'}}};
+    const manualReply = await push(first,manual);
+    assert.equal(manualReply.status,'accepted');
+    const edit = {...manual, submission_id:randomUUID(), source_submission_id:manual.submission_id, topic_revision:2, type_topic:'gia-dinh'};
+    assert.equal((await push(first,edit)).reason,'topic_updated');
+    assert.equal((await push(first,edit)).status,'replayed');
+    assert.equal((await push(first,{...edit,submission_id:randomUUID(),topic_revision:1,type_topic:'old'})).status,'accepted');
+    assert.equal(f.store.get('video',manualReply.record_id).type_topic,'gia-dinh');
+    assert.equal(f.store.get('video',manualReply.record_id).checks.keyword.status,'reject');
+    assert.equal((await push(second,{...edit,submission_id:randomUUID(),type_topic:'other'})).status,'duplicate');
+    assert.equal(f.store.get('video',manualReply.record_id).type_topic,'gia-dinh');
+    await client('/api/scanner/videos/delete',{record_id:manualReply.record_id});
     const scenario={variables:{video_url:'',reels_url:'https://example.test/reels',thu_muc_tai:dir,ten_phim:'{{download_title}}',ten_file:'{{download_file_name}}'},
       steps:[{action:'downloadVideo',url:'{{video_url}}',directory:'{{thu_muc_tai}}'}, {action:'type',selector:'#title',text:'{{ten_phim}}'}]};
     const scenarios=createScenarioStore(dir); scenarios.save('target',scenario);

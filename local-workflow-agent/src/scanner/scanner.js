@@ -41,6 +41,19 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
   if (!db.prepare("PRAGMA table_info(clips)").all().some(column => column.name === 'review')) {
     db.exec("ALTER TABLE clips ADD COLUMN review TEXT");
   }
+  if (!db.prepare("PRAGMA table_info(clips)").all().some(column => column.name === 'topic')) {
+    db.exec("ALTER TABLE clips ADD COLUMN topic TEXT");
+  }
+  function payload(row) {
+    const data = JSON.parse(row.data);
+    if (row.topic) data.type_topic = row.topic;
+    if (row.review === 'pass') {
+      data.manual_review = 'pass';
+      data.type_topic ||= 'chua-phan-loai';
+      data.title ||= data.video_id;
+    }
+    return data;
+  }
   const get = k => JSON.parse(db.prepare('SELECT v FROM state WHERE k=?').get(k)?.v || 'null');
   const set = (k,v) => db.prepare('INSERT OR REPLACE INTO state VALUES(?,?)').run(k,JSON.stringify(v));
   const config = () => settings(JSON.parse(fs.readFileSync(configFile,'utf8').replace(/^\uFEFF/,'')));
@@ -151,9 +164,15 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
           const result = await measure(id, items.get(id), groups, cfg, measured);
           if (abort.signal.aborted) break;
           const data = result.payload;
+          const previous = db.prepare('SELECT data FROM clips WHERE id=?').get(id);
+          const prior = previous?.data && JSON.parse(previous.data);
+          if (prior?.submission_id || prior?.source_submission_id) {
+            data.source_submission_id = prior.source_submission_id || prior.submission_id;
+            data.topic_revision = (prior.topic_revision || 0) + 1;
+          }
           if (result.verdict === 'pass') data.submission_id = randomUUID();
           // Metadata and outbox status share a single atomic SQLite row update.
-          db.prepare("UPDATE clips SET data=?,status=?,due=? WHERE id=? AND status<>'deleted'").run(JSON.stringify(data),
+          db.prepare("UPDATE clips SET data=?,status=?,due=? WHERE id=? AND status IN ('candidate','unknown') AND review IS NOT 'pass'").run(JSON.stringify(data),
             result.verdict === 'pass' ? 'pending' : result.verdict,result.verdict === 'unknown' ? Date.now() + 86400000 : 0,id);
         }
       }
@@ -174,7 +193,7 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
       if (!row) return;
       submitting = row.id;
       try {
-        const reply = await submit(JSON.parse(row.data));
+        const reply = await submit(payload(row));
         if (!['accepted','replayed','duplicate'].includes(reply?.status)) throw Error('Control Server chưa xác nhận.');
         const duplicate = reply.status === 'duplicate';
         db.prepare('UPDATE clips SET status=?,data=?,attempt=0,due=0 WHERE id=?').run(duplicate ? 'duplicate' : 'synced',duplicate ? null : row.data,row.id);
@@ -185,7 +204,7 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
       }
     } finally { submitting = undefined; syncing = false; }
   }
-  const rows = () => db.prepare("SELECT status,review,data FROM clips WHERE data IS NOT NULL ORDER BY json_extract(data,'$.measured_at') DESC, rowid DESC LIMIT 100").all().map(r=>({status:r.status,review:r.review,...JSON.parse(r.data)}));
+  const rows = () => db.prepare("SELECT status,review,topic,data FROM clips WHERE data IS NOT NULL ORDER BY json_extract(data,'$.measured_at') DESC, rowid DESC LIMIT 100").all().map(r=>({status:r.status,review:r.review,...payload(r)}));
   function status() {
     let cfg, groups = [], configurationError;
     try { cfg = config(); groups = topics(); } catch (e) { configurationError = e.message; }
@@ -214,7 +233,8 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
       fs.renameSync(temp, file);
     } finally { fs.rmSync(temp, { force: true }); }
   }
-  function manageResults(ids, operation) {
+  function manageResults(ids, operation, topic) {
+    if (topic !== undefined && (typeof topic !== 'string' || (topic && !/^[a-z0-9_-]{1,64}$/.test(topic)))) throw Error('Mã chủ đề gồm tối đa 64 ký tự a-z, 0-9, _ hoặc -');
     if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
         !ids.every(id => typeof id === 'string' && youtubeId(id) === id) ||
         !['pass','reject','auto','delete'].includes(operation)) throw Error('Thao tác kết quả không hợp lệ');
@@ -223,19 +243,43 @@ function createScanner({ directory, submit, onChange = () => {}, inspect = media
       throw Object.assign(Error('Một video đang gửi. Hãy thử lại sau khi gửi xong.'), { status: 409 });
     }
     return transaction(() => {
-      const update = operation === 'delete'
-        ? db.prepare("UPDATE clips SET status='deleted',data=NULL,review=NULL,attempt=0,due=0 WHERE data IS NOT NULL AND id=?")
-        : db.prepare("UPDATE clips SET review=? WHERE data IS NOT NULL AND id=?");
       let changed = 0;
       for (const id of unique) {
-        const result = operation === 'delete' ? update.run(id) : update.run(operation === 'auto' ? null : operation, id);
-        changed += Number(result.changes);
+        const row = db.prepare('SELECT * FROM clips WHERE id=? AND data IS NOT NULL').get(id);
+        if (!row) continue;
+        if (operation === 'delete') {
+          db.prepare("UPDATE clips SET status='deleted',data=NULL,review=NULL,topic=NULL,attempt=0,due=0 WHERE id=?").run(id);
+        } else {
+          const data = JSON.parse(row.data);
+          const review = operation === 'auto' ? null : operation;
+          const label = topic === undefined ? row.topic : topic || null;
+          const checks = Object.values(data.checks).map(c => c.status);
+          const auto = checks.includes('reject') ? 'reject' : checks.includes('unknown') ? 'unknown' : 'pass';
+          const eligible = review === 'pass' || auto === 'pass';
+          let status = row.status;
+          if (eligible && (status !== 'synced' || label !== row.topic)) status = 'pending';
+          else if (!eligible && status !== 'synced') status = auto;
+          if (status === 'pending' && (!data.submission_id || label !== row.topic || (review === 'pass') !== (row.review === 'pass'))) {
+            if (data.submission_id) {
+              data.source_submission_id ||= data.submission_id;
+              data.topic_revision = (data.topic_revision || 0) + 1;
+            }
+            data.submission_id = randomUUID();
+          }
+          db.prepare('UPDATE clips SET review=?,topic=?,status=?,data=?,attempt=0,due=0 WHERE id=?')
+            .run(review,label,status,JSON.stringify(data),id);
+        }
+        changed++;
       }
       return changed;
     });
   }
+  // Older versions saved manual approvals without promoting them into the outbox.
+  for (const row of db.prepare("SELECT id FROM clips WHERE review='pass' AND status IN ('unknown','reject','candidate') AND data IS NOT NULL").all()) {
+    manageResults([row.id], 'pass');
+  }
   function exportVideos() {
-    return db.prepare("SELECT data FROM clips WHERE status IN ('pending','synced') AND review IS NOT 'reject' ORDER BY rowid").all().map(row => JSON.parse(row.data));
+    return db.prepare("SELECT data,topic,review FROM clips WHERE status IN ('pending','synced') AND review IS NOT 'reject' ORDER BY rowid").all().map(payload);
   }
   function resetQuota() {
     const { day } = currentQuota();

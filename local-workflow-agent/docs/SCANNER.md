@@ -46,6 +46,8 @@ Mã nhóm ổn định được lưu trong `type_topic`. Mỗi dòng ngắn là 
 
 ## Kiểm tra URL và lưu báo cáo
 
+Trong chi tiết video, nhập **Mã chủ đề**, chọn **Đánh dấu đạt** rồi **Lưu đánh giá**. Agent đưa video vào hàng đợi gửi, kể cả khi kết quả tự động là không đạt hoặc chưa đủ dữ liệu. Kho video nhận nhãn mới cùng các kết quả đo ban đầu. Nếu chưa xác định chủ đề, video duyệt tay nhận mã `chua-phan-loai`. Có thể sửa mã chủ đề sau khi đồng bộ; thiết bị đã gửi bản gốc sẽ cập nhật nhãn trên cùng bản ghi. Mã chủ đề dùng 1–64 ký tự a–z, 0–9, gạch ngang hoặc gạch dưới.
+
 Từ PowerShell ở thư mục repo:
 
 ```powershell
