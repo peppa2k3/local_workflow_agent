@@ -94,7 +94,7 @@ function snapshot(value, command) {
     stoppedAtStep: Number.isInteger(value.stoppedAtStep) ? value.stoppedAtStep : null,
     message: typeof value.message === 'string' ? value.message.slice(0, 240) : '',
     steps: Array.isArray(value.steps) ? value.steps.slice(0, 1000).map(s => ({ number: s.number, state: String(s.state).slice(0, 24),
-      action: String(s.action).slice(0, 30), label: String(s.label || '').slice(0, 200) })) : [],
+      action: String(s.action).slice(0, 30), label: String(s.label || '').slice(0, 200), ...(typeof s.recovery === 'string' && { recovery: s.recovery.slice(0, 240) }) })) : [],
     startedAt: Number.isFinite(value.startedAt) ? value.startedAt : null,
     endedAt: Number.isFinite(value.endedAt) ? value.endedAt : null };
 }
@@ -137,7 +137,7 @@ function createCommandApi(store) {
     if (['/api/confirmation', '/api/download-confirmation'].includes(route) && method === 'POST') {
       const d = owned(user, data.deviceId);
       const prompt = d.prompts?.find(p => p.id === data.id && p.runId === data.runId);
-      if (typeof data.proceed !== 'boolean') c.fail('Invalid decision');
+      if (typeof data.proceed !== 'boolean' && !(prompt?.kind === 'stepError' && data.proceed === 'retry')) c.fail('Invalid decision');
       if (prompt) {
         if (d.revoked || d.leaseUntil <= Date.now() || prompt.expiresAt <= Date.now()) c.fail('Confirmation expired', 409);
         if (prompt.proceed !== undefined && prompt.proceed !== data.proceed) c.fail('Already answered', 409);
@@ -299,7 +299,7 @@ function createCommandApi(store) {
       }
       const previousPrompts = d.instanceId === data.instanceId ? d.prompts || [] : [];
       d.prompts = reconcilePrompts(data.prompts, meta, previousPrompts);
-      const promptDecisions = d.prompts.filter(p => typeof p.proceed === 'boolean').map(({ id, runId, proceed }) => ({ id, runId, proceed }));
+      const promptDecisions = d.prompts.filter(p => typeof p.proceed === 'boolean' || p.proceed === 'retry').map(({ id, runId, proceed }) => ({ id, runId, proceed }));
       recordActivity(d,data);
       Object.assign(d, { metadata: meta, localTasks, lastSeen: now, instanceId: data.instanceId, leaseUntil: now + 35000 }); store.put('device', d, d.owner);
       const commands = expire(d.owner, d.id);

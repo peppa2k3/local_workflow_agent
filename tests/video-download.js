@@ -228,6 +228,12 @@ const { createCachedDownloader } = require('../local-workflow-agent/src/storage/
       await dialog.getByRole('button', { name: 'Yes', exact: true }).click();
       await dialog.waitFor({ state: 'hidden' });
       assert.deepEqual(decision, { profile: 'Default', executionId: 'fixture-confirmation-run', id: 'fixture-confirmation', proceed: true });
+      pending = { id: 'fixture-error', kind: 'stepError', message: 'Upload chưa xác minh', step: 3, expiresAt: Date.now() + 30000 };
+      await page.evaluate(() => fetch('/api/profiles'));
+      const failureDialog = page.getByRole('dialog', { name: pending.message });
+      await failureDialog.getByRole('button', { name: 'Thử lại bước' }).click();
+      await failureDialog.waitFor({ state: 'hidden' });
+      assert.equal(decision.proceed, 'retry');
       console.log('Dashboard preview, runtime reference picker, step label persistence/default and deletion/cancel: OK');
     } finally { await browser.close(); }
 

@@ -43,6 +43,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   workflows.resolveConfirmation('Default', run.executionId, run.confirmation.id, true); await tick();
   assert.equal(workflows.next(session).step.action, 'upload');
   workflows.result(session, { runId: session.runId, id: 0, ok: false, error: 'fixture failure' });
+  workflows.resolveConfirmation('Default', run.executionId, session.confirmation.id, false);
   workflows.start('Default', scenario); await tick();
   const cancel = workflows.status('Default'); workflows.resolveConfirmation('Default', cancel.executionId, cancel.confirmation.id, false); await tick();
   assert.equal(workflows.status('Default').state, 'cancelled'); assert.equal(workflows.next(session).step, null);

@@ -54,11 +54,13 @@ const { createWorkflows } = require('../local-workflow-agent/src/workflow/workfl
     await new Promise(resolve => setImmediate(resolve));
     assert.match(workflows.status('A').error, /FFprobe/);
     assert.equal(workflows.next(a).step, null, 'failed verification must not upload');
+    workflows.stop('A');
     workflows.start('A', scenario);
     finish({ filePath: clip, title: 'Not verified', verified: false });
     await new Promise(resolve => setImmediate(resolve));
     assert.match(workflows.status('A').error, /final-file verification/);
     assert.equal(workflows.next(a).step, null);
+    workflows.stop('A');
     workflows.start('A', scenario);
     workflows.stop('A'); assert(signal.aborted);
     finish({ title: 'Stale', filePath: clip });

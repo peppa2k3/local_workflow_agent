@@ -62,6 +62,15 @@ function createActivityStore(directory) {
     const file = path.join(runsDir, id + '.json');
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
   }
+  function saveReplay(id, inputs) {
+    if (!uuidPattern.test(id)) throw new Error('Invalid run ID');
+    atomicJson(path.join(runsDir, id + '.inputs.json'), inputs);
+  }
+  function readReplay(id) {
+    if (!uuidPattern.test(id)) return null;
+    const file = path.join(runsDir, id + '.inputs.json');
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+  }
   function saveRun(run) {
     atomicJson(path.join(runsDir, run.runId + '.json'), run);
     // Run documents live in their own durable files; sync them without bloating catalog.json.
@@ -206,7 +215,7 @@ function createActivityStore(directory) {
       file_name: path.basename(step.filePath), page_url: step.pageUrl || '', state: 'pending', attempted_at: new Date().toISOString() };
     put('upload_events', event); save();
   }
-  return { directory, data, registerFile, rememberDownload, cachedDownload, recordUpload, recordUploadAttempt, saveRun, readRun, listRuns, cachePage, adoptPage,
+  return { directory, data, registerFile, rememberDownload, cachedDownload, recordUpload, recordUploadAttempt, saveReplay, readReplay, saveRun, readRun, listRuns, cachePage, adoptPage,
     onPageRemap: listener => pageListeners.add(listener),
     pending: () => Object.values(data.outbox).map(item => structuredClone(item)),
     acknowledge(item) {

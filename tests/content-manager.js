@@ -61,7 +61,7 @@ async function until(test) { for (let i = 0; i < 100 && !test(); i++) await tick
     const gated = createWorkflows({ scenarios: createScenarioStore(temp), defaultProfile: 'B', profiles: () => [{ directory: 'B' }], activity, prepareUpload: content.prepareUpload });
     const gatedSession = gated.connect({ profile: 'B', clientId: 'gated' });
     const gatedRun = gated.start('B', { steps: [{ action: 'upload', selector: '#upload', filePath, pageId }] });
-    await until(() => !gatedSession.running);
+    await until(() => gatedSession.confirmation?.kind === 'stepError');
     assert.equal(gated.next(gatedSession).step, null, 'Mongo preflight failure must not send a browser upload');
     assert.equal(gated.getRun(gatedRun.runId).steps[0].state, 'failed');
     memory.setOffline(false); await mongo.ping();

@@ -3,7 +3,7 @@ const { randomUUID } = require('crypto');
 function createConfirmations({ session, persist, stop, status, sharesConfirmations }) {
   function confirm(s, issue) {
     const signal = s.controller.signal;
-    const timed = issue.kind === 'download';
+    const timed = ['download', 'stepError'].includes(issue.kind);
     return new Promise((resolve, reject) => {
       signal.throwIfAborted();
       let timer;
@@ -11,7 +11,10 @@ function createConfirmations({ session, persist, stop, status, sharesConfirmatio
       const abort = () => { clean(); reject(new Error('Đã dừng tác vụ đang chờ xác nhận')); };
       s.confirmation = { ...issue, id: randomUUID(), executionId: s.executionId, step: s.index + 1 };
       if (timed) s.confirmation.expiresAt = Date.now() + 30000;
-      s.decide = () => { clean(); resolve(); };
+      s.decide = choice => {
+        if (issue.kind === 'stepError') s.localPending = true;
+        clean(); resolve(choice);
+      };
       signal.addEventListener('abort', abort, { once: true });
       try {
         persist(s);
@@ -22,18 +25,19 @@ function createConfirmations({ session, persist, stop, status, sharesConfirmatio
             try { resolveConfirmation(s.profile, s.executionId, id, true, 'timeout'); }
             catch (error) { clean(); reject(error); }
           }, Math.max(0, expiresAt - Date.now()) + (s.remote || sharesConfirmations(s.profile, s.scenarioName) ? 4000 : 0));
+          if (issue.kind === 'stepError') timer.unref?.();
         }
       } catch (error) { clean(); reject(error); }
     });
   }
   function resolveConfirmation(profile, executionId, id, proceed, source = 'local') {
     const s = session(profile);
-    if (!s.running || s.executionId !== executionId || s.confirmation?.id !== id || typeof proceed !== 'boolean') throw new Error('Xác nhận đã hết hiệu lực. Làm mới trạng thái.');
-    if (source === 'local' && s.confirmation.expiresAt <= Date.now()) throw new Error('Đã hết thời gian xác nhận tải video.');
+    if (!s.running || s.executionId !== executionId || !s.confirmation || s.confirmation.id !== id || (typeof proceed !== 'boolean' && !(s.confirmation.kind === 'stepError' && proceed === 'retry'))) throw new Error('Xác nhận đã hết hiệu lực. Làm mới trạng thái.');
+    if (source === 'local' && s.confirmation.expiresAt <= Date.now()) throw new Error('Đã hết thời gian xác nhận.');
     s.steps[s.index].decisions ||= [];
     s.steps[s.index].decisions.push({ ...structuredClone(s.confirmation), proceed, source, at: new Date().toISOString() });
     persist(s);
-    if (proceed) s.decide(); else stop(profile);
+    if (proceed) s.decide(proceed); else stop(profile);
     return status(profile);
   }
   return { confirm, resolveConfirmation };

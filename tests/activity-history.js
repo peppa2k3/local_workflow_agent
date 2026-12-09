@@ -100,6 +100,7 @@ async function until(test) { for (let i = 0; i < 100 && !test(); i++) await tick
       if (index === 2) { assert.equal(session.steps[index].upload.state, 'file_selected'); assert.equal(Object.keys(activity.data.publications).length, 0); }
       await until(() => !session.localPending);
     }
+    workflows.resolveConfirmation('A', run.runId, session.confirmation.id, false);
     const failed = workflows.getRun(run.runId);
     assert.equal(failed.state, 'failed'); assert.equal(failed.stoppedAtStep, 6);
     assert.deepEqual(failed.steps.map(step => step.state), ['succeeded', 'succeeded', 'succeeded', 'succeeded', 'succeeded', 'failed']);

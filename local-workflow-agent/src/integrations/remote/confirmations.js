@@ -4,7 +4,7 @@ function collectPrompts(dashboardRequests, profiles, workflows, policy, exchange
     const run = workflows.status(profile), issue = run.confirmation;
     if (!run.running || !issue || !policy.scenarios.includes(run.scenario)) continue;
     candidates.push({ runId: run.executionId, profile, scenario: run.scenario, id: issue.id,
-      step: issue.step, message: String(issue.message || 'Xác nhận tiếp tục?').slice(0, 2048),
+      kind: issue.kind === 'stepError' ? 'stepError' : 'workflow', step: issue.step, message: String(issue.message || 'Xác nhận tiếp tục?').slice(0, 2048),
       name: issue.name?.slice(0, 255), filePath: issue.filePath?.slice(0, 1024),
       duplicate: Boolean(issue.matches?.length), expiresAt: issue.expiresAt });
   }
@@ -22,7 +22,7 @@ function collectPrompts(dashboardRequests, profiles, workflows, policy, exchange
 function applyDecisions(decisions, prompts, workflows, policy, dashboardPrompts) {
   for (const decision of decisions || []) {
     const prompt = prompts.find(p => p.id === decision.id && p.runId === decision.runId);
-    if (!prompt || typeof decision.proceed !== 'boolean') continue;
+    if (!prompt || (typeof decision.proceed !== 'boolean' && !(prompt.kind === 'stepError' && decision.proceed === 'retry'))) continue;
     if (prompt.kind === 'dashboard') {
       dashboardPrompts.decide(prompt.id, decision.proceed);
       continue;

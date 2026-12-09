@@ -34,7 +34,7 @@ const { chromium } = require('playwright');
     const otherId = '227ba0f3-8a00-4f33-9958-73399556cf14';
     const historyFixtures = new Map();
     const target = 'a'.repeat(64), uploadTarget = 'b'.repeat(64), clip = 'Clip tiếng Việt.mp4';
-    let loggedIn = false, online = true, downloadConfirmation, scheduledRun;
+    let loggedIn = false, online = true, downloadConfirmation, stepError, scheduledRun;
     await page.route('https://control.test/**', async route => {
       const req = route.request(), url = new URL(req.url());
       if (['/', '/toast.js', '/app.js', '/runtime.js', '/style.css'].includes(url.pathname)) return route.fulfill({ contentType: url.pathname === '/' ? 'text/html' : url.pathname.endsWith('.js') ? 'text/javascript' : 'text/css',
@@ -65,6 +65,13 @@ const { chromium } = require('playwright');
         id: scheduledRun.requestId, type: 'run', state: 'confirming', payload: scheduledRun,
         created: Date.now(), confirmBy: Date.now() + 30000
       }] } });
+      if (url.pathname === '/api/confirmation') {
+        stepError = null;
+        return route.fulfill({ json: { ok: true } });
+      }
+      if (stepError && url.pathname === '/api/commands' && req.method() === 'GET') {
+        return route.fulfill({ json: { commands: [], prompts: [stepError] } });
+      }
       if (url.pathname === '/api/download-confirmation') {
         downloadConfirmation = null;
         return route.fulfill({ json: { ok: true } });
@@ -113,8 +120,15 @@ const { chromium } = require('playwright');
     await taskNotice.waitFor({ state: 'hidden' });
     assert.match(await page.locator('#history').textContent(), /Dừng tại bước 2\/2/);
     await page.locator('#history summary').click(); assert.match(await page.locator('#history ol').textContent(), /Tải clip — Thành công/);
+    await page.getByRole('button', { name: 'Chạy lại từ đầu' }).click();
+    const replay = posted.filter(item => item.data.type === 'run').at(-1).data;
+    assert.notEqual(replay.requestId, request.requestId);
+    assert.equal(replay.scenario, 'sample');
+    assert.equal(replay.profile, 'Default');
+    stepError = { id: otherId, runId: request.requestId, kind: 'stepError', message: 'Upload chưa xác minh', profile: 'Default', scenario: 'sample', step: 3, expiresAt: Date.now() + 30000 };
+    await page.getByRole('dialog', { name: 'Upload chưa xác minh' }).getByRole('button', { name: 'Thử lại bước' }).click();
+    assert.equal(posted.find(p => p.path === '/api/confirmation').data.proceed, 'retry');
     downloadConfirmation = { id: target, name: clip, filePath: 'D:/Videos/' + clip, step: 1, expiresAt: Date.now() + 30000 };
-    await page.locator('.device').click();
     const downloadDialog = page.getByRole('dialog', { name: 'Xác nhận tải video' });
     await downloadDialog.getByText('Đường dẫn trên máy local: D:/Videos/' + clip).waitFor();
     await downloadDialog.getByRole('button', { name: 'No', exact: true }).click();

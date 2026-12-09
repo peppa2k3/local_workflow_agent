@@ -20,7 +20,7 @@ function checkUploadSource(filePath) {
 }
 
 function validateUpload(step, uploadPath, warnings) {
-  if (!step.completion) warnings.push('Upload chưa có completion: kịch bản sẽ dừng ở trạng thái Chưa xác minh sau khi chọn file.');
+  if (!step.completion) warnings.push('Upload chưa có completion: agent sẽ hỏi cách xử lý nếu chưa xác minh được kết quả.');
   if (['hidden', 'appearedThenHidden'].includes(step.completion?.state)) warnings.push('Phần tử biến mất chỉ là tín hiệu tiến trình. Dùng điều kiện hiển thị hoặc có thể tương tác để xác nhận upload.');
   validateUploadMetadata(step);
   const inputPath = isClip(step.filePath) ? clipFile(step.folder, step.filePath.slice(prefix.length)) : uploadPath || step.filePath ||

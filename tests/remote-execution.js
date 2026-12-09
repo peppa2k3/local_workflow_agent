@@ -86,6 +86,13 @@ const { overrideVariables } = require('../local-workflow-agent/src/workflow/vari
     await api('/api/confirmation', { deviceId, id: issueId, runId: promptRunId, proceed: true });
     await client.tick();
     assert.deepEqual(downloadChoice, { profile: 'Default', runId: promptRunId, id: issueId, proceed: true, source: 'remote' });
+    promptRun.confirmation = { id: randomUUID(), kind: 'stepError', step: 3, message: 'Upload unverified', expiresAt: Date.now() + 30000 };
+    await client.tick();
+    const issue = (await api('/api/commands?device=' + deviceId)).prompts[0];
+    assert.equal(issue.kind, 'stepError');
+    await api('/api/confirmation', { deviceId, id: issue.id, runId: promptRunId, proceed: 'retry' });
+    await client.tick();
+    assert.equal(downloadChoice.proceed, 'retry');
     downloadChoice = undefined;
     workflows.status = idleStatus;
     await client.tick();

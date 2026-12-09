@@ -36,6 +36,7 @@ const { planCuts, validateSplit, splitVideo } = require('../local-workflow-agent
       const { runId } = workflows.start(profile, { steps });
       for (let i = 0; i < 1000; i++) {
         const status = workflows.getRun(runId);
+        if (status.confirmation?.kind === 'stepError') return workflows.stopRun(runId);
         if (!status.running) return status;
         await sleep(40);
       }

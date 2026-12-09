@@ -2,10 +2,7 @@ const { recordUploadResult } = require('./steps/upload');
 const { updateTabs } = require('./steps/tabs');
 const { decideNextAttempt, validObservation } = require('./attempt-policy');
 
-function createBrowserResults({ endStep, persist, advance, fail, expire, activity }) {
-  // A definite failure stops the run unless the step opted in with onError: 'continue'. An unverified
-  // outcome (the action was sent but success could not be confirmed) always stops: the page must be
-  // checked by a person, because repeating a post/upload could duplicate it.
+function createBrowserResults({ endStep, persist, advance, fail, pauseStep, expire, activity }) {
   function stepFailed(s, body, allowContinue) {
     const record = s.steps[s.index];
     const unverified = body.status === 'unverified';
@@ -26,7 +23,8 @@ function createBrowserResults({ endStep, persist, advance, fail, expire, activit
     s.errorType = unverified ? 'unverified' : record.error_type;
     if (unverified) Object.assign(record, { state: 'unverified', ended_at: new Date().toISOString(), error: message,
       elapsed_ms: record.started_at ? Date.now() - Date.parse(record.started_at) : 0 });
-    fail(s, message);
+    if (body.errorType === 'run_timeout') fail(s, message);
+    else void pauseStep(s, message);
   }
   function result(s, body) {
     if (!s.running || !s.inFlight || body.runId !== s.runId || body.id !== s.index) return;

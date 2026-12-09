@@ -370,7 +370,9 @@ Với upload hoặc bản nháp, `reconcile` có thể đối chiếu ID ổn đ
 
 Chọn selector theo giao diện website. `successSelector` phải biểu thị kết quả nghiệp vụ cuối cùng trong đúng một mục khớp ID. `retrySelector` chỉ dùng cho upload khi website xác nhận có thể gửi lại an toàn; trạng thái này được kiểm tra lần nữa ngay trước khi gán file. Sau khi tiến trình agent khởi động lại, runner chỉ cho đối soát upload cũ do khóa media trong bộ nhớ đã mất. Cập nhật agent, reload extension và tải lại trang đích để dùng giao thức mới.
 
-Khởi động lại agent, Reload extension và tải lại trang đích. Các trường nâng cao là tùy chọn. Kịch bản cũ vẫn nhận CSS `selector`. Agent cấp ngân sách thời gian cho từng step và dùng token để nhận đúng kết quả. Hết hạn step hoặc lượt chạy khi chưa rõ kết quả click/upload sẽ dừng ở `unverified`. Kiểm tra trang trước khi chạy lại.
+Khởi động lại agent, Reload extension và tải lại trang đích. Các trường nâng cao là tùy chọn. Kịch bản cũ vẫn nhận CSS `selector`. Agent cấp ngân sách thời gian cho từng step và dùng token để nhận đúng kết quả. Khi bước lỗi hoặc click/upload chưa xác minh được kết quả, dashboard hiển thị lỗi và chờ 30 giây. **Sang bước kế tiếp** là mặc định khi hết giờ. **Thử lại bước** thực hiện lại đúng bước đang lỗi. Kiểm tra trang trước khi chọn thử lại upload hoặc đăng bài để tránh trùng. **Dừng lượt chạy** kết thúc tại bước đó. Hết hạn toàn bộ lượt chạy vẫn dừng kịch bản.
+
+Máy đã ghép nối chia sẻ hộp xác nhận với dashboard server cho profile và kịch bản được cấp quyền. Lịch sử local ghi lỗi và quyết định theo bước. **Chạy lại từ đầu** tạo lượt chạy mới trên cùng profile. Local dùng bản kịch bản và đầu vào đã lưu của lượt chạy mới, hoặc kịch bản hiện tại cho lịch sử cũ. Lịch sử điều khiển trên server dùng kịch bản hiện tại và các tham số của lệnh cũ.
 
 - `retry.attempts` là số lần thử thêm (0–5, mặc định 0). `retry.delayMs` là khoảng chờ (0–720000 ms). Click/upload đã gửi không được tự động lặp lại.
 - `onError: "continue"` chỉ bỏ qua khi thiếu phần tử và extension xác định chưa gửi input. Step lưu lý do trong lịch sử.

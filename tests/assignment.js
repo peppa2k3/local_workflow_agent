@@ -116,7 +116,12 @@ const c = require('../control-server/shared/remote-protocol');
     assert.deepEqual(video(other).job_ids, []);
     assert.equal(video(failed).used, false);
     assert.equal(video(failed).job_ids.length, 1);
-    assert.equal(f.store.get('command',video(failed).assignment_job).state, 'failed');
+    const failedJob = f.store.get('command',video(failed).assignment_job);
+    const failedPrompt = f.store.get('device', failedJob.deviceId).prompts.find(p => p.runId === failedJob.id);
+    assert.equal(failedPrompt.kind, 'stepError');
+    await account('/api/confirmation', { deviceId: failedJob.deviceId, runId: failedJob.id, id: failedPrompt.id, proceed: false });
+    await poll(); await poll();
+    assert.equal(f.store.get('command', failedJob.id).state, 'failed');
 
     // Reopen the same SQLite file between attempts; simulate a busy profile and
     // an offline profile independently without changing the machine clock.

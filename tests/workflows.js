@@ -64,7 +64,7 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
   assert.equal(first.running, false, 'final openUrl completes only after acknowledgement');
   second.deadline = Date.now() - 1;
   workflows.expire();
-  assert.equal(second.running, false);
+  assert.equal(second.confirmation.kind, 'stepError');
   assert.match(second.error, /timed out/);
   const history = createWorkflows({ scenarios: createScenarioStore('.'), defaultProfile: 'A', profiles: () => [{ directory: 'A' }], openFolder: async () => {} });
   let oldest, latest;

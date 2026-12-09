@@ -17,7 +17,7 @@ const tones = {
   unknown: 'pending',
 };
 
-function CommandCard({ command, onDecision, onStop }) {
+function CommandCard({ command, onDecision, onStop, onRerun }) {
   const { id, type, payload, result, state } = command;
   const action = type === 'manageLocalTask' ? 'Yêu cầu quản lý tác vụ local' : 'Yêu cầu dừng tác vụ';
   const progress = result?.stoppedAtStep
@@ -102,12 +102,15 @@ function CommandCard({ command, onDecision, onStop }) {
           <ol>
             {result.steps.map((s, i) => (
               <li key={i}>
-                {s.label || s.action} — {stateName[s.state] || s.state}
+                {s.label || s.action} — {stateName[s.state] || s.state}{s.recovery && <small>{s.recovery}</small>}
               </li>
             ))}
           </ol>
         )}
       </details>
+      {type === 'run' && ['succeeded', 'failed', 'cancelled', 'rejected', 'expired', 'interrupted'].includes(state) && (
+        <button onClick={e => onRerun(e.currentTarget, command)}>Chạy lại từ đầu</button>
+      )}
       {type === 'run' && ['queued', 'dispatched', 'running', 'unknown'].includes(state) && (
         <button className="danger" onClick={(e) => onStop(e.currentTarget, id)}>
           Dừng lượt này
@@ -117,9 +120,9 @@ function CommandCard({ command, onDecision, onStop }) {
   );
 }
 
-export function CommandList({ commands, onDecision, onStop }) {
+export function CommandList({ commands, onDecision, onStop, onRerun }) {
   return commands.length ? (
-    commands.map((cmd) => <CommandCard key={cmd.id} command={cmd} onDecision={onDecision} onStop={onStop} />)
+    commands.map((cmd) => <CommandCard key={cmd.id} command={cmd} onDecision={onDecision} onStop={onStop} onRerun={onRerun} />)
   ) : (
     <p className="history-empty">Chưa có lệnh điều khiển.</p>
   );

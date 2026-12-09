@@ -44,7 +44,7 @@ test('validateStep: new completion fields need a locator, are range-checked', ()
 });
 test('upload without completion warns that only file selection is confirmed', () => {
   const step = prep({ action: 'upload', locator: 'x', filePath: video });
-  assert.match(step.warnings.join(' '), /dừng ở trạng thái Chưa xác minh/);
+  assert.match(step.warnings.join(' '), /hỏi cách xử lý nếu chưa xác minh/);
   assert.equal(prep({ action: 'upload', locator: 'x', filePath: video, completion: { locator: 'y', stage: 'uploaded' } }).warnings, undefined);
 });
 test('budget: covers legacy worst case, completion timeout and retries', () => {
@@ -80,12 +80,12 @@ test('a late result after Stop cannot advance a new run', () => {
   wf.result(s, { ok: true, runId: a.runId, id: 0, token: a.step.token });
   assert.equal(s.index, 0);
 });
-test('definite failure stops the run with error type and attempts recorded', () => {
+test('definite failure pauses the run with error type and attempts recorded', () => {
   const { wf, s } = harness([click(), click()]);
   const a = wf.next(s, 1);
   wf.result(s, { ok: false, status: 'failed', errorType: 'element_not_found', attempts: 3, runId: a.runId, id: 0, token: a.step.token, error: 'Element not found' });
   const st = wf.status('Default');
-  assert.equal(st.state, 'failed'); assert.equal(st.errorType, 'element_not_found');
+  assert.equal(st.confirmation.kind, 'stepError'); assert.equal(st.errorType, 'element_not_found');
   assert.equal(st.steps[0].attempts, 3); assert.equal(st.steps[0].verification, 'failed'); assert.equal(st.steps[0].state, 'failed');
 });
 test('onError:continue skips a definite failure and runs the next step', async () => {
@@ -96,12 +96,12 @@ test('onError:continue skips a definite failure and runs the next step', async (
   assert.equal(s.running, true); assert.equal(s.index, 1);
   assert.equal(s.steps[0].continued, true); assert.equal(s.steps[0].state, 'failed');
 });
-test('unverified is never skipped, even with onError:continue; run needs a human check', () => {
+test('unverified prompts before continuing even with onError:continue', () => {
   const { wf, s } = harness([click({ onError: 'continue' }), click()]);
   const a = wf.next(s, 1);
   wf.result(s, { ok: false, status: 'unverified', errorType: 'completion_timeout', dispatched: true, runId: a.runId, id: 0, token: a.step.token, error: 'Completion timed out' });
   const st = wf.status('Default');
-  assert.equal(st.running, false); assert.equal(st.errorType, 'unverified');
+  assert.equal(st.paused, true); assert.equal(st.errorType, 'unverified');
   assert.equal(st.steps[0].state, 'unverified'); assert.equal(st.steps[0].dispatched, true);
   assert.match(st.error, /Kết quả chưa xác định/);
 });
@@ -122,18 +122,52 @@ test('selected file is recorded but an unverified upload stops before the next s
   assert.equal(st.steps[0].stage, 'file_selected'); assert.equal(st.steps[0].verification, 'unverified');
   assert.equal(st.steps[0].state, 'unverified');
   assert.equal(st.steps[1].state, 'pending');
-  assert.equal(st.running, false);
+  assert.equal(st.paused, true);
   assert.equal(recorded[0][2].confirmed, false);
 });
-test('a legacy ok response without confirmed click stops the run', () => {
+test('a legacy ok response without confirmed click pauses the run', () => {
   const { wf, s } = harness([click(), click()]);
   const a = wf.next(s, 1);
   wf.result(s, { ok: true, confirmed: false, runId: a.runId, id: 0, token: a.step.token });
   const st = wf.status('Default');
   assert.equal(st.steps[0].state, 'unverified');
   assert.equal(st.steps[1].state, 'pending');
-  assert.equal(st.running, false);
+  assert.equal(st.paused, true);
 });
+test('retry issues a fresh dispatch and a stale prompt cannot advance it', async () => {
+  const { wf, s } = harness([click(), click()]);
+  const first = wf.next(s, 1);
+  wf.result(s, { runId: first.runId, id: 0, token: first.step.token, ok: false, error: 'fixture' });
+  const { id, executionId } = s.confirmation;
+  wf.resolveConfirmation(s.profile, executionId, id, 'retry');
+  assert.throws(() => wf.resolveConfirmation(s.profile, executionId, id, true));
+  await tick();
+  const second = wf.next(s, 1);
+  assert.equal(second.step.id, 0);
+  assert.notEqual(second.step.token, first.step.token);
+  wf.result(s, { runId: first.runId, id: 0, token: first.step.token, ok: true });
+  assert.equal(s.inFlight, true);
+  wf.result(s, { runId: second.runId, id: 0, token: second.step.token, ok: false, error: 'again' });
+  wf.resolveConfirmation(s.profile, executionId, s.confirmation.id, true, 'remote');
+  await tick();
+  assert.equal(s.index, 1);
+  assert.deepEqual(s.steps[0].decisions.map(d => d.proceed), ['retry', true]);
+});
+
+test('automatic continuation after 30 seconds preserves the unverified outcome', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { wf, s } = harness([click(), click()]);
+  const job = wf.next(s, 1);
+  wf.result(s, { runId: job.runId, id: 0, token: job.step.token, status: 'unverified', ok: false });
+  t.mock.timers.tick(29999);
+  assert.equal(wf.next(s, 1).step, null);
+  t.mock.timers.tick(1);
+  await tick();
+  assert.equal(wf.next(s, 1).step.id, 1);
+  assert.equal(s.steps[0].state, 'unverified');
+  assert.equal(s.steps[0].decisions[0].source, 'timeout');
+});
+
 test('old scenario JSON (no new fields) still prepares and dispatches unchanged', () => {
   const { wf, s } = harness([{ action: 'click', locator: 'Next', timeoutMs: 5000 }]);
   const a = wf.next(s, 1);
@@ -152,7 +186,7 @@ test('optional step stops on configuration errors and unknown dispatch', () => {
     const { wf, s } = harness([click({ onError: 'continue' }), click()]);
     const a = wf.next(s, 1);
     wf.result(s, { ...details, ok: false, token: a.step.token, id: 0, runId: a.runId });
-    assert.equal(s.running, false);
+    assert.equal(s.confirmation.kind, 'stepError');
     assert.equal(s.index, 0);
   }
 });

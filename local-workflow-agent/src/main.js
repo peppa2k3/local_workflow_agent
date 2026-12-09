@@ -260,6 +260,14 @@ const server = http.createServer(async (request, response) => {
         const body = await readBody(request);
         return json(200, await inspectVideo(body.url));
       }
+      if (request.method === 'POST' && route === '/api/history/rerun') {
+        const { runId } = await readBody(request);
+        const previous = activity.readRun(runId);
+        if (!previous || previous.running) throw new Error('Lượt chạy chưa kết thúc hoặc không tồn tại.');
+        const saved = activity.readReplay(runId);
+        const scenario = saved?.scenario || scenarios.load(previous.scenario);
+        return json(200, workflows.start(previous.profile, scenario, saved?.uploadPath, previous.scenario, saved?.variables, saved?.timeoutMs));
+      }
       if (request.method === 'POST' && route === '/api/run') {
         const body = await readBody(request);
         const scenario = scenarios.load(body.name);

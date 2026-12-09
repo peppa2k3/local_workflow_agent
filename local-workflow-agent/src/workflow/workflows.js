@@ -13,8 +13,8 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
   const completed = new Map();
   const recovery = new Map((journal?.recover() || []).map(saved => [saved.profile, saved]));
   const { confirm, resolveConfirmation } = createConfirmations({ session, persist, stop, status, sharesConfirmations });
-  const { connect, next, prepareAttempt } = createBrowserDispatch({ scenarios, session, fail, persist });
-  const { result, stepFailed } = createBrowserResults({ endStep, persist, advance, fail, expire, activity });
+  const { connect, next, prepareAttempt } = createBrowserDispatch({ scenarios, session, fail, pauseStep, persist });
+  const { result, stepFailed } = createBrowserResults({ endStep, persist, advance, fail, pauseStep, expire, activity });
 
   activity?.onPageRemap?.(remap => {
     for (const s of sessions.values()) remap(s);
@@ -32,7 +32,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
     record.elapsed_ms = record.started_at ? Date.now() - Date.parse(record.started_at) : 0;
   }
   function runStatus(s) {
-    return { ...status(s.profile), runId: s.executionId, scenario: s.scenarioName, state: s.running ? 'running' : s.outcome,
+    return { ...status(s.profile), runId: s.executionId, canReplay: Boolean(activity?.saveReplay), scenario: s.scenarioName, state: s.running ? 'running' : s.outcome,
       waiting: s.running && (s.inFlight || s.localPending), startedAt: s.startedAt, endedAt: s.endedAt || null };
   }
   function finish(s, outcome) {
@@ -97,6 +97,31 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
   function fail(s, error) {
     s.error = String(error.message || error); stop(s.profile);
   }
+  async function pauseStep(s, error) {
+    const runId = s.runId, record = s.steps[s.index];
+    s.inFlight = false;
+    s.pendingMode = null;
+    s.error = String(error.message || error);
+    endStep(s, 'failed', s.error);
+    try {
+      const choice = await confirm(s, { kind: 'stepError', message: s.error, action: record.action });
+      if (!s.running || s.runId !== runId) return;
+      s.releaseMedia?.(); s.releaseMedia = null;
+      if (choice === 'retry') {
+        // Legacy replies have no step token. Rotate the dispatch ID before repeating the same index.
+        s.runId = randomUUID();
+        s.steps[s.index] = { number: record.number, index: record.index, label: record.label,
+          action: record.action, state: 'pending', decisions: record.decisions };
+      } else {
+        record.continued = true;
+        s.index++;
+      }
+      s.error = ''; s.errorType = '';
+      void advance(s, s.runId);
+    } catch (issue) {
+      if (s.running && s.runId === runId) fail(s, issue);
+    }
+  }
   async function advance(s, runId) {
     s.localPending = true;
     try {
@@ -137,7 +162,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
     } catch (error) {
       if (s.runId === runId) {
         if (error.type === 'upload_source') s.errorType = s.steps[s.index].error_type = error.type;
-        fail(s, error);
+        void pauseStep(s, error);
       }
     } finally {
       if (s.runId === runId) s.localPending = false;
@@ -167,7 +192,10 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
     s.executionId = executionId || s.runId; s.outcome = 'running';
     const defaultTimeout = workflow.steps.some(step => step.action === 'splitVideo') ? 24 * 3600000 : 3600000;
     s.runDeadline = Date.now() + (timeoutMs ?? defaultTimeout);
-    try { persist(s); } catch (error) { s.running = false; s.outcome = 'failed'; throw error; }
+    try {
+      activity?.saveReplay?.(s.executionId, { scenario, variables, uploadPath, timeoutMs });
+      persist(s);
+    } catch (error) { s.running = false; s.outcome = 'failed'; throw error; }
     onChange();
     void advance(s, s.runId);
     return getRun(s.executionId);
@@ -180,6 +208,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
         else fail(s, 'Workflow execution timed out');
         continue;
       }
+      if (s.confirmation) continue;
       if (s.running && s.awaitingFirstBrowserStep && !s.localPending) {
         if (s.connectionDeadline && Date.now() >= s.connectionDeadline) {
           fail(s, `Extension chưa kết nối với ${s.profile} sau 60 giây. Kiểm tra extension và profile trong Extension options.`);

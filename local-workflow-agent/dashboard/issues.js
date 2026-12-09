@@ -9,7 +9,7 @@
   dialog.append(title, detail, actions); document.body.append(dialog);
   let current, countdown;
   const token = document.querySelector('meta[name=local-agent-session]')?.content;
-  const isDownload = issue => issue?.run?.confirmation.kind === 'download';
+  const isTimed = issue => Boolean(issue?.run?.confirmation.expiresAt);
   function close() {
     clearInterval(countdown);
     current = null; dialog.close(); render();
@@ -17,9 +17,9 @@
   function enqueue(issue) {
     if (!issue.key || seen.has(issue.key)) return;
     seen.add(issue.key); if (seen.size > 200) seen.delete(seen.values().next().value);
-    if (isDownload(issue)) {
-      if (current && !isDownload(current)) {
-        queue.unshift(current);
+    if (isTimed(issue)) {
+      if (current && !isTimed(current)) {
+        clearInterval(countdown); queue.unshift(current);
         current = null; dialog.close();
       }
       queue.unshift(issue);
@@ -28,14 +28,14 @@
   }
   function render() {
     if (current || !queue.length) return;
-    const issue = current = queue.shift(), download = isDownload(issue);
+    const issue = current = queue.shift(), download = isTimed(issue);
     title.textContent = download ? issue.run.confirmation.message : issue.run ? 'Tạm dừng: phát hiện trùng lặp' : 'Lỗi / sự cố';
     actions.replaceChildren();
     let errorText = '';
     const update = () => {
       const seconds = Math.ceil((issue.run.confirmation.expiresAt - Date.now()) / 1000);
       if (seconds <= 0) return close();
-      detail.textContent = `${issue.text}\n\nTự tiếp tục sau ${seconds} giây. No sẽ dừng lượt chạy.${errorText}`;
+      detail.textContent = `${issue.text}\n\nTự tiếp tục sau ${seconds} giây.${errorText}`;
     };
     detail.textContent = issue.text;
     if (download) {
@@ -43,7 +43,7 @@
       if (current !== issue) return;
       countdown = setInterval(update, 250);
     }
-    const choices = download ? [['Yes', true], ['No', false]] : issue.run ? [['Dừng tác vụ', false], ['Xác nhận tiếp tục', true]] : [['Đã hiểu', null]];
+    const choices = issue.run?.confirmation.kind === 'stepError' ? [['Sang bước kế tiếp', true], ['Thử lại bước', 'retry'], ['Dừng lượt chạy', false]] : download ? [['Yes', true], ['No', false]] : issue.run ? [['Dừng tác vụ', false], ['Xác nhận tiếp tục', true]] : [['Đã hiểu', null]];
     for (const [label, proceed] of choices) {
       const button = document.createElement('button'); button.className = download ? (proceed ? 'btn success' : 'btn danger')
         : issue.run ? (proceed ? 'btn success' : 'btn danger') : 'btn primary';
@@ -79,10 +79,10 @@
       if (run.confirmation) {
         const { id, kind, step, message, name, filePath, matches } = run.confirmation;
         const location = kind === 'download' ? `Tên file: ${name}\nĐường dẫn: ${filePath}${matches?.length ? '\nURL đã có trong lịch sử tải.' : ''}`
-          : `${message}\n${JSON.stringify(matches || [], null, 2)}`;
+          : kind === 'stepError' ? `Thao tác: ${run.action}` : `${message}\n${JSON.stringify(matches || [], null, 2)}`;
         enqueue({ key: id, run, text: `${run.profile} · Bước ${step}\n${location}` });
       }
-      if (run.error) enqueue({ key: `${run.executionId}:${run.error}`, text: `${run.profile}: ${run.error}` });
+      if (run.error && !run.confirmation) enqueue({ key: `${run.executionId}:${run.error}`, text: `${run.profile}: ${run.error}` });
     }
     if (data.storage?.error) enqueue({ key: data.storage.error, text: data.storage.error });
   }

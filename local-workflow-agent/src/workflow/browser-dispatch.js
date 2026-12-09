@@ -1,7 +1,7 @@
 const { randomUUID } = require('crypto');
 const { checkUploadSource } = require('./steps/upload');
 
-function createBrowserDispatch({ scenarios, session, fail, persist }) {
+function createBrowserDispatch({ scenarios, session, fail, pauseStep, persist }) {
   function connect(body) {
     if (!body.profile || typeof body.clientId !== 'string' || !body.clientId) {
       throw new Error('Reload the extension and configure its Chrome profile in Extension options');
@@ -27,6 +27,7 @@ function createBrowserDispatch({ scenarios, session, fail, persist }) {
   }
   function next(s, protocol, workerId) {
     const answer = { running: s.running, paused: Boolean(s.confirmation), runId: s.runId, step: null, tabId: s.tabId };
+    if (s.confirmation?.kind === 'stepError') answer.errorPromptId = s.confirmation.id;
     const managed = protocol === 2 && typeof workerId === 'string' && workerId.length > 0;
     if (s.running && Date.now() > s.runDeadline) return answer;
     if (s.running && s.inFlight && managed && s.attempt?.managed && workerId !== s.attempt.workerId) {
@@ -59,8 +60,8 @@ function createBrowserDispatch({ scenarios, session, fail, persist }) {
           s.steps[s.index].stage = 'source_ready';
         } catch (error) {
           s.errorType = s.steps[s.index].error_type = error.type;
-          fail(s, error);
-          return { ...answer, running: false };
+          void pauseStep(s, error);
+          return { ...answer, paused: true };
         }
       }
       s.awaitingFirstBrowserStep = false;

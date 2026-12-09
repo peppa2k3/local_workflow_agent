@@ -8,6 +8,7 @@ chrome.debugger.onDetach?.addListener(source => { debuggerTabs.delete(source.tab
 let polling = false;
 let activeJob = null;
 let lastPick = null;
+let shownErrorPrompt;
 const newTabs = new Map();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -324,7 +325,12 @@ async function poll() {
       lastPick = null;
     }
     const next = await call('/next', { stepProtocol: 2, workerId }, client);
-    if (next.paused || !next.step) return; // The agent waits for confirmation from a dashboard.
+    if (next.errorPromptId && next.errorPromptId !== shownErrorPrompt) {
+      const dashboards = await chrome.tabs.query({ url: base + '/*' });
+      if (!dashboards.length) await chrome.windows.create({ url: base + '/', type: 'popup', focused: false, width: 920, height: 720 });
+      shownErrorPrompt = next.errorPromptId;
+    }
+    if (next.paused || !next.step) return;
     if (!next.step.token || !Number.isFinite(next.step.budgetMs)) {
       await call('/result', { ok: false, id: next.step.id, runId: next.runId, error: 'Khởi động lại agent phiên bản hỗ trợ extension 4.3.' }, client);
       return;

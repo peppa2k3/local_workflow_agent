@@ -7,14 +7,23 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
   const file = path.join(dataDir, 'remote-journal.json');
   const journal = c.readJson(file, {});
   const save = () => c.atomicJson(file, journal);
+  function stepSummary(step) {
+    const summary = { number: step.number, state: step.state, action: step.action, label: String(step.label || '').slice(0, 120) };
+    const decision = step.decisions?.findLast(d => d.kind === 'stepError');
+    if (decision) {
+      const choice = decision.proceed === 'retry' ? 'Thử lại' : decision.proceed ? 'Sang bước kế tiếp' : 'Dừng';
+      summary.recovery = String(decision.message).slice(0, 100) + ' · ' + choice + ' (' + decision.source + ')';
+    }
+    return summary;
+  }
   function result(run) {
     const confirmation = run.state === 'running' && run.confirmation?.kind === 'download' ? run.confirmation : null;
     return { runId: run.runId, state: run.state, index: run.index, total: run.total, stoppedAtStep: run.stoppedAtStep,
-      steps: (run.steps || []).slice(0, 100).map(s => ({ number: s.number, state: s.state, action: s.action, label: String(s.label || '').slice(0, 120) })),
+      steps: (run.steps || []).slice(0, 100).map(stepSummary),
       startedAt: run.startedAt, endedAt: run.endedAt,
       ...(confirmation && { confirmation: { id: confirmation.id, step: confirmation.step, name: confirmation.name, filePath: confirmation.filePath,
         expiresAt: confirmation.expiresAt, reused: confirmation.reused === true, duplicate: Boolean(confirmation.matches?.length) } }),
-      message: run.paused && !confirmation ? 'Tạm dừng vì trùng dữ liệu. Xác nhận tại dashboard local để tiếp tục hoặc dừng.' : ['failed', 'interrupted'].includes(run.state) ? 'Workflow failed/interrupted. See local history for details.' : '' };
+      message: run.confirmation?.kind === 'stepError' ? '' : run.paused && !confirmation ? 'Tạm dừng vì trùng dữ liệu. Xác nhận tại dashboard local để tiếp tục hoặc dừng.' : ['failed', 'interrupted'].includes(run.state) ? 'Workflow failed/interrupted. See local history for details.' : '' };
   }
   function update(record, value) {
     if (JSON.stringify(record.result) !== JSON.stringify(value)) { record.result = value; record.seq++; save(); }
