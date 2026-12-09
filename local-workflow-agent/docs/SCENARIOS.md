@@ -425,6 +425,6 @@ Khai báo biến kịch bản `video_id` hoặc nhập URL đầy đủ. Bước
 
 ## Kịch bản từ kho server (scenarios-pool)
 
-Control Server có kho JSON dùng chung cho các máy ghép cùng tài khoản. Nhập hoặc tạo JSON ở mục Scenarios pool của trang Thiết bị, lưu rồi chọn máy/profile để gửi chạy. Mỗi máy cần bật quyền nhận kịch bản kho server tại Remote và cấp quyền profile.
+Control Server có kho JSON dùng chung cho các máy ghép cùng tài khoản. Nhập hoặc tạo JSON ở trang riêng /scenarios-pool trên server, lưu rồi chọn máy/profile để gửi chạy. Mỗi máy cần bật quyền nhận kịch bản kho server tại Remote và cấp quyền profile.
 
 JSON gửi cùng lệnh qua HTTP polling, kiểm tra bằng workflow local và chạy bản chụp đúng revision; không ghi đè scenario local. Profile chọn khi gửi thay profile trong JSON. Biến chỉ thay các key khai báo; đường dẫn file là đường dẫn trên máy đích. Tiến độ, dừng và xác nhận dùng Lịch sử điều khiển hiện có. Thu hồi quyền dừng tác vụ pool. Các bước dùng executor và extension hiện có, giữ tương thích CSS selector cũ. Xem `control-server/README.md` để biết API và giới hạn.

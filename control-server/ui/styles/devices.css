@@ -968,3 +968,4 @@ footer {
 #scenarios-pool [role="status"] {
   overflow-wrap: anywhere;
 }
+.pool-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:24px 0}.pool-stats>div,.pool-item{background:var(--surface-raised);border:1px solid var(--line);border-radius:12px;padding:18px}.pool-stats strong{display:block;font-size:28px;color:var(--accent)}.pool-tabs{display:flex;gap:8px;margin-bottom:20px}.pool-tabs button{flex:1}.pool-tabs [aria-current]{background:#254554;color:var(--accent)}.pool-item{margin:12px 0}.pool-item p{overflow-wrap:anywhere}#scenarios-pool section[hidden]{display:none}@media(max-width:600px){.pool-stats{gap:6px}.pool-stats>div{padding:10px}.pool-tabs button{padding:8px;font-size:12px}}

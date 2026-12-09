@@ -8,7 +8,7 @@ Trang chính hiển thị trạng thái online/offline, heartbeat, chỉ số t�
 
 ## Scenarios pool
 
-Trong trang Thiết bị, mục **Scenarios pool** lưu kho kịch bản JSON theo tài khoản trong SQLite của server. Có thể tạo mới, nhập file JSON (tối đa 48 KB), sửa, xóa và chọn nhiều máy/profile để gửi chạy. Các máy ghép cùng tài khoản dùng chung kho; tài khoản khác không đọc hoặc sửa được.
+Trang riêng `/scenarios-pool` (liên kết **Scenario Pool** trên thanh điều hướng) lưu kho kịch bản JSON theo tài khoản trong SQLite của server. Có thể tạo mới, nhập file JSON (tối đa 48 KB), sửa, xóa và chọn nhiều máy/profile để gửi chạy. Các máy ghép cùng tài khoản dùng chung kho; tài khoản khác không đọc hoặc sửa được.
 
 Trên mỗi máy đích, mở **Remote**, cấp quyền Chrome profile, bật **Cho phép nhận và chạy kịch bản từ kho scenarios-pool** rồi lưu quyền. Quyền này mặc định tắt và cho phép tài khoản gửi nội dung workflow mới, bao gồm các thao tác file/website vốn được agent hỗ trợ. Máy cũ chưa hỗ trợ sẽ không được gửi lệnh kho server.
 

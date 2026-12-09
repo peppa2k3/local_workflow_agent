@@ -16,7 +16,7 @@ export default function DevicesPage() {
 
       <LoginPanel />
       <section id="workspace" hidden>
-        <div id="scenario-pool-root"></div>
+
         <div className="grid">
           <aside>
             <div className="panel subtle">
