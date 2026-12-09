@@ -4,6 +4,7 @@
 | --- | --- |
 | Ba app triển khai độc lập | Hoàn tất; launcher/path legacy giữ tương thích. |
 | Remote | HTTP polling local ↔ control server. |
+| Scenarios pool | Kho JSON theo tài khoản trên server; gửi bản chụp đến nhiều local/profile qua polling, có quyền nhận riêng tại local. |
 | Migration | Có port guard và kiểm tra xung đột; chạy sau khi dừng agent. |
 | Kiểm chứng refactor gần nhất | npm test, standalone app, migration, cú pháp JS/PowerShell và Compose config pass. |
 | Docker image | Chưa build trong đợt refactor: Docker daemon không chạy. |

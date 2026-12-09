@@ -6,6 +6,7 @@ import { createConfirmations } from './confirmations.js';
 import { createRoot } from 'react-dom/client';
 import { DeviceList } from './DeviceList.jsx';
 import { createApi } from '../shared/api.js';
+import { ScenarioPool } from './ScenarioPool.jsx';
 
 export function start() {
   const $ = (id) => document.getElementById(id);
@@ -52,6 +53,7 @@ export function start() {
     if (text) toast[error ? 'error' : 'success'](text);
   }
   const api = createApi(() => csrf, loginView);
+  const poolRoot = createRoot($('scenario-pool-root'));
   const { popup, closePrompt, showPendingConfirmation, reset } = createConfirmations({
     api,
     refresh,
@@ -67,6 +69,7 @@ export function start() {
     getDevice: () => selected,
   });
   function loginView() {
+    poolRoot.render(null);
     closeClipPicker?.();
     reset();
     csrf = '';
@@ -82,6 +85,7 @@ export function start() {
   }
   function accountView(value) {
     csrf = value.csrf;
+    poolRoot.render(<ScenarioPool key={value.email} api={api} />);
     $('email').textContent = value.email;
     $('account').hidden = false;
     $('login').hidden = true;

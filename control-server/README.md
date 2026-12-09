@@ -6,6 +6,18 @@ Control Server quản lý thiết bị theo tài khoản. Người dùng đăng 
 
 Trang chính hiển thị trạng thái online/offline, heartbeat, chỉ số tài nguyên, profile và tác vụ của thiết bị. Sau 45 giây thiếu heartbeat, máy chuyển offline và giao diện hiển thị trạng thái cuối. Có thể yêu cầu chạy, dừng, đổi giờ hoặc hủy lịch theo quyền và trạng thái tác vụ. **Lịch sử điều khiển** hiển thị 8 lệnh mỗi trang từ mới tới cũ, kèm profile, scenario, mốc thời gian và kết quả từng bước.
 
+## Scenarios pool
+
+Trong trang Thiết bị, mục **Scenarios pool** lưu kho kịch bản JSON theo tài khoản trong SQLite của server. Có thể tạo mới, nhập file JSON (tối đa 48 KB), sửa, xóa và chọn nhiều máy/profile để gửi chạy. Các máy ghép cùng tài khoản dùng chung kho; tài khoản khác không đọc hoặc sửa được.
+
+Trên mỗi máy đích, mở **Remote**, cấp quyền Chrome profile, bật **Cho phép nhận và chạy kịch bản từ kho scenarios-pool** rồi lưu quyền. Quyền này mặc định tắt và cho phép tài khoản gửi nội dung workflow mới, bao gồm các thao tác file/website vốn được agent hỗ trợ. Máy cũ chưa hỗ trợ sẽ không được gửi lệnh kho server.
+
+Lưu JSON trước khi gửi chạy. Mỗi lệnh chứa bản chụp JSON và revision; sửa/xóa kho không thay đổi lệnh đã gửi. Profile được chọn thay thế profile trong JSON. Biến chạy chỉ được thay các key đã khai báo trong `variables`; đường dẫn và công cụ phải có trên máy đích. Kịch bản được kiểm tra đầy đủ bằng executor local, không ghi đè file scenario trên máy. Chưa hỗ trợ trình chọn clip từ xa cho scenario trong kho; có thể dùng đường dẫn/biến trong JSON.
+
+Theo dõi tiến độ, xác nhận và dừng ở Lịch sử điều khiển từng máy. Thu hồi quyền kho hoặc profile sẽ dừng lượt chạy pool trên máy đó. Nếu gửi nhiều máy có lỗi một phần, giao diện báo từng máy và giữ request ID khi thử lại để tránh chạy trùng.
+
+API đã xác thực cookie/CSRF: `GET /api/scenarios-pool`; `POST /api/scenarios-pool` với `{action:"save", name, document, id?, revision?}` hoặc `{action:"delete", id, revision}`. Tạo lệnh qua `POST /api/commands` với `type:"run"`, `requestId`, `deviceId`, `profile`, `scenario:"pool-<id>"`, `poolId`, `poolRevision`, `variables`. Revision cũ khi sửa/xóa/chạy trả 409; lệnh retry cùng request ID vẫn trả biên nhận cũ.
+
 ## Kho video
 
 Trang `/library` nhận metadata từ các scanner đã ghép, hỗ trợ tìm kiếm, lọc đã dùng/chưa dùng, xem check và sao chép biến scenario. SQLite ghi nhận submission theo tài khoản, trả lại biên nhận khi local gửi lại sau mất kết nối và chống trùng theo ID video hoặc hash đã xác minh.

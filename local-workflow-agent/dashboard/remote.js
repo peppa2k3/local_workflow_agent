@@ -21,6 +21,7 @@
     const next = JSON.stringify([state.available, state.policy]);
     if (signature !== next) {
       signature = next;
+      $('allow-scenario-pool').checked = state.policy.allowScenarioPool === true;
       $('profiles').replaceChildren(...state.available.profiles.map(p => checkbox(p.directory, state.policy.profiles.includes(p.directory), `${p.name} (${p.directory})`)));
       $('scenarios').replaceChildren(...state.available.scenarios.map(s => {
         const box = el('div'); box.className = 'choice'; const check = checkbox(s.name, state.policy.scenarios.includes(s.name), s.name); check.querySelector('input').dataset.scenario = s.name; box.append(check);
@@ -57,7 +58,7 @@
       variables[input.value] = [...box.querySelectorAll('input[data-variable]:checked')].map(n => n.value);
       if (box.querySelector('input[data-clip-scenario]').checked) clipScenarios.push(input.value);
     }
-    void change(event.submitter, 'policy', { profiles, scenarios, variables, clipScenarios }, 'Đã lưu quyền điều khiển.');
+    void change(event.submitter, 'policy', { profiles, scenarios, variables, clipScenarios, allowScenarioPool: $('allow-scenario-pool').checked }, 'Đã lưu quyền điều khiển.');
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(timer); else void refresh(); });
   void refresh();

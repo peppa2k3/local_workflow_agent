@@ -52,3 +52,6 @@ Script không ghi đè bản ZIP đã có. Khi phát hành bản mới, cập nh
 # Tùy chọn tải video
 
 Ngôn ngữ audio và độ phân giải được chọn tại dashboard, xử lý bằng yt-dlp trong agent local. Mặc định tiếng Việt / Full HD 1080p; không cần quyền Chrome mới. Nếu nguồn không có audio tiếng Việt thì dùng audio có sẵn, không tự dịch. Khởi động lại agent và refresh dashboard sau khi cập nhật.
+## Kịch bản dùng chung từ server
+
+Kho `scenarios-pool` trên Control Server gửi JSON về local qua HTTP polling. Local kiểm tra quyền và kịch bản rồi phát từng bước cho extension qua giao thức hiện có. Cấp quyền profile và bật nhận kho server tại trang Remote của local; extension vẫn chọn đúng Chrome profile như khi chạy kịch bản local. Các action và CSS `selector` cũ không thay đổi; extension không cần kết nối trực tiếp tới server.

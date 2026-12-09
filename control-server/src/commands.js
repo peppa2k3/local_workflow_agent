@@ -2,6 +2,7 @@ const { reconcilePrompts } = require('./confirmations');
 const c = require('../shared/remote-protocol');
 const { linkRun } = require('./video-library');
 const assignment = require('./assignment');
+const scenarioPool = require('./scenarios-pool');
 const { ACTIVE, SCHEDULE_STATES, RESERVED, createCommand } = require('./command-record');
 const TERMINAL = ['succeeded', 'failed', 'cancelled', 'interrupted', 'rejected', 'unknown', 'expired'];
 const clipTargetId = id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
@@ -12,7 +13,7 @@ function validateTime(time) {
 }
 function metadata(value) {
   if (!c.object(value) || !Array.isArray(value.profiles) || !Array.isArray(value.scenarios) || value.profiles.length > 100 || value.scenarios.length > 200) c.fail('Invalid device metadata');
-  return { version: 'remote-v1', uptime: Number.isFinite(value.uptime) ? value.uptime : 0,
+  return { version: 'remote-v1', allowScenarioPool: value.allowScenarioPool === true, uptime: Number.isFinite(value.uptime) ? value.uptime : 0,
     performance: Object.fromEntries(['cpuPercent', 'memoryMb', 'eventLoopP95Ms'].map(k => [k, Number.isFinite(value.performance?.[k]) ? value.performance[k] : 0])),
     network: Object.fromEntries(['downloadMbps', 'uploadMbps'].filter(k => Number.isFinite(value.performance?.[k]) && value.performance[k] >= 0)
       .map(k => [k, value.performance[k]])),
@@ -195,6 +196,10 @@ function createCommandApi(store) {
     }
     if (!c.object(payload.variables || {})) c.fail('Invalid variables');
     if (type === 'run') {
+      if (data.poolId !== undefined) {
+        payload.pool = scenarioPool.runSnapshot(store, user.id, data);
+        payload.scenario = 'pool-' + payload.pool.id;
+      }
       if (data.scheduledAt !== undefined) {
         validateTime(data.scheduledAt);
         payload.scheduledAt = data.scheduledAt;
@@ -227,7 +232,8 @@ function createCommandApi(store) {
           payload.action === 'cancel' && task.state !== 'scheduled' && !confirming) c.fail('Lịch local đã thay đổi.', 409);
       if (payload.action === 'reschedule' && payload.scheduledAt < Math.floor(Date.now() / 60000) * 60000) c.fail('Chọn phút hiện tại hoặc tương lai.');
     } else if (type === 'run') {
-      const scenario = d.metadata.scenarios?.find(s => s.name === payload.scenario);
+      if (payload.pool && d.metadata.allowScenarioPool !== true) c.fail('Local policy does not permit the scenario pool', 403);
+      const scenario = payload.pool ? { variables: Object.keys(payload.pool.document.variables || {}) } : d.metadata.scenarios?.find(s => s.name === payload.scenario);
       if (!d.metadata.profiles?.some(p => p.directory === payload.profile) || !scenario) c.fail('Not allowed by local policy', 403);
       if (Object.entries(payload.variables).some(([k, v]) => !scenario.variables.includes(k) || !['string', 'number', 'boolean'].includes(typeof v) || (typeof v === 'number' && !Number.isFinite(v)))) c.fail('Variable is not allowed by local policy', 403);
       if (Object.keys(payload.clips || {}).some(id => !scenario.clipTargets?.some(t => t.id === id))) c.fail('Clip target is not allowed by local policy', 403);

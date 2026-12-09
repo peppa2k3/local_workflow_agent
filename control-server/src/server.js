@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const c = require('../shared/remote-protocol');
 const library = require('./video-library');
 const assignment = require('./assignment');
+const scenarioPool = require('./scenarios-pool');
 const { createClientIp } = require('./proxy');
 async function addUser(store, email, password) {
   email = c.text(email, 254).toLowerCase();
@@ -117,6 +118,7 @@ function createControlServer({ store, publicUrl, allowHttp = false, trustProxy =
       if (!user) c.fail('Login required', 401);
       if (req.method === 'POST' && !c.equal(req.headers['x-csrf-token'], session.csrf)) c.fail('CSRF token required', 403);
       rate(`api:${user.id}`, 180, 60000);
+      if (route === '/api/scenarios-pool') return json(200, scenarioPool.account(store, req.method, user, data));
       if (route === '/api/me' && req.method === 'GET') return json(200, { email: user.email, csrf: session.csrf });
       if (route === '/api/logout' && req.method === 'POST') {
         store.remove('session', session.id); return json(200, { ok: true }, { 'set-cookie': `${cookieName}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}` });

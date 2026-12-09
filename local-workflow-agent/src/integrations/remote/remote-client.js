@@ -31,7 +31,7 @@ function createRemoteClient({ dataDir, profiles, scenarios, workflows, localTask
         free = true;
         if (state.extensionConnected) browserReady = true;
       }
-      if (state.running && state.executionId && policy.scenarios.includes(state.scenario)) {
+      if (state.running && state.executionId && (policy.scenarios.includes(state.scenario) || state.remote && policy.allowScenarioPool === true)) {
         active.push({ id:state.executionId, profile:p.directory, scenario:state.scenario, remote:state.remote === true });
       }
     }
@@ -77,7 +77,7 @@ function createRemoteClient({ dataDir, profiles, scenarios, workflows, localTask
         if (network) await network.sample();
         if (closed) return;
         const knownProfiles = profiles().filter(p => policy.profiles.includes(p.directory));
-        const metadata = { uptime: Math.floor(process.uptime()), performance: { ...performance(), ...network?.get() },
+        const metadata = { allowScenarioPool: policy.allowScenarioPool === true, uptime: Math.floor(process.uptime()), performance: { ...performance(), ...network?.get() },
           profiles: knownProfiles.map(p => ({ directory: p.directory, name: p.name, ...Object.fromEntries(
             ['running', 'extensionConnected'].map(k => [k, workflows.status(p.directory)[k]])) })),
           scenarios: policy.scenarios.flatMap(name => {
@@ -154,6 +154,7 @@ function createRemoteClient({ dataDir, profiles, scenarios, workflows, localTask
     finally { pendingBusy = false; }
   }
   function setPolicy(value) {
+    if (value?.allowScenarioPool !== undefined && typeof value.allowScenarioPool !== 'boolean') c.fail('Invalid scenario pool permission');
     if (!c.object(value) || !Array.isArray(value.profiles) || !Array.isArray(value.scenarios) || !c.object(value.variables || {})
       || value.profiles.length > 100 || value.scenarios.length > 200 || Buffer.byteLength(JSON.stringify(value)) > 30000) c.fail('Invalid or oversized local policy');
     const knownProfiles = profiles().map(p => p.directory), knownScenarios = scenarios.list();
@@ -167,7 +168,7 @@ function createRemoteClient({ dataDir, profiles, scenarios, workflows, localTask
       variables[name] = [...new Set(names)];
     }
     config.policy = { profiles: [...new Set(value.profiles)], scenarios: [...new Set(value.scenarios)], variables,
-      clipScenarios: [...new Set(clipScenarios)] }; save();
+      clipScenarios: [...new Set(clipScenarios)], allowScenarioPool: value.allowScenarioPool === true }; save();
     if (config.device) executor.stopOwned(config.device.id, config.policy);
   }
   async function action(route, data, response) {

@@ -42,6 +42,7 @@ const { chromium } = require('playwright');
       if (req.method() === 'POST') { assert.equal(req.headers()['x-csrf-token'], url.pathname === '/api/login' ? '' : 'fixture-csrf'); posted.push({ path: url.pathname, data: req.postDataJSON() }); }
       if (url.pathname === '/api/login') { loggedIn = true; return route.fulfill({ json: { email: 'user@example.test', csrf: 'fixture-csrf' } }); }
       if (url.pathname === '/api/me') return route.fulfill({ status: loggedIn ? 200 : 401, json: loggedIn ? { email: 'user@example.test', csrf: 'fixture-csrf' } : { error: 'Login required' } });
+      if (url.pathname === '/api/scenarios-pool') return route.fulfill({ json: { scenarios: [] } });
       if (url.pathname === '/api/devices') return route.fulfill({ json: { devices: [{ id, name: '<img src=x onerror=alert(1)>', online, revoked: false, lastSeen: Date.now(), localTasks: { omitted: 0, tasks: [
           { id: uploadTarget, profile: 'Default', scenario: 'sample', state: 'running', index: 0, total: 2 },
           { id: target, profile: 'Default', scenario: 'sample', state: 'scheduled', scheduledAt: Date.now() + 600000 }

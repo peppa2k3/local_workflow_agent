@@ -48,9 +48,10 @@ export function createHistory({ $, api, submit, popup, message, refresh, getDevi
           })
         }
         onRerun={(button, command) => submit(button, async () => {
-          const { profile, scenario, variables, clips } = command.payload;
+          const { profile, scenario, variables, clips, pool } = command.payload;
           button.dataset.requestId ||= crypto.randomUUID();
-          await api('/api/commands', { requestId: button.dataset.requestId, deviceId, type: 'run', profile, scenario, variables, clips });
+          await api('/api/commands', { requestId: button.dataset.requestId, deviceId, type: 'run', profile, scenario, variables, clips,
+            ...(pool && { poolId: pool.id, poolRevision: pool.revision }) });
           delete button.dataset.requestId;
           await refresh();
         })}

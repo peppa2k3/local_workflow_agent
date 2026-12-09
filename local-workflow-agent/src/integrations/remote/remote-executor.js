@@ -41,9 +41,16 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
       if (!Number.isFinite(command.expires) || Date.now() > command.expires) c.fail('Command expired before execution');
       if (command.type === 'run') {
         const p = command.payload, policy = getPolicy();
-        if (!policy.profiles.includes(p.profile) || !policy.scenarios.includes(p.scenario)) c.fail('Local policy no longer permits this command');
-        const scenario = scenarios.load(p.scenario);
-        if (!c.object(p.variables) || Object.entries(p.variables).some(([k, v]) => !policy.variables[p.scenario]?.includes(k)
+        if (!policy.profiles.includes(p.profile) || (p.pool ? policy.allowScenarioPool !== true : !policy.scenarios.includes(p.scenario))) c.fail('Local policy no longer permits this command');
+        if (p.pool && (p.scenario !== 'pool-' + c.uuid(p.pool.id) || !Number.isSafeInteger(p.pool.revision) || p.pool.revision < 1 ||
+            !c.object(p.pool.document) || Buffer.byteLength(JSON.stringify(p.pool.document)) > 48000)) c.fail('Invalid pool scenario');
+        const scenario = p.pool ? structuredClone(p.pool.document) : scenarios.load(p.scenario);
+        if (p.pool) {
+          // A shared document cannot choose a different machine's Chrome profile.
+          scenario.profile = p.profile;
+          scenarios.prepare(overrideVariables(scenario, p.variables));
+        }
+        if (!c.object(p.variables) || Object.entries(p.variables).some(([k, v]) => !(p.pool ? Object.hasOwn(scenario.variables || {}, k) : policy.variables[p.scenario]?.includes(k))
           || !Object.hasOwn(scenario.variables || {}, k) || !['string', 'number', 'boolean'].includes(typeof v))) c.fail('Variable override not allowed');
         if (command.assignmentScenarioId || command.assignmentTopic !== undefined) {
           const config = assignmentConfig(scenario);
@@ -133,7 +140,7 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
   }
   function stopOwned(deviceId, policy) {
     for (const r of Object.values(journal)) if (r.deviceId === deviceId && r.type === 'run' && r.phase === 'started'
-      && (!policy || !policy.profiles.includes(r.payload.profile) || !policy.scenarios.includes(r.payload.scenario))) {
+      && (!policy || !policy.profiles.includes(r.payload.profile) || (r.payload.pool ? policy.allowScenarioPool !== true : !policy.scenarios.includes(r.payload.scenario)))) {
       const run = workflows.stopRun(r.id); if (run) update(r, result(run));
     }
   }

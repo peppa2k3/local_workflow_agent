@@ -67,6 +67,10 @@ function Permissions() {
         </section>
         <section className="panel">
         <h2>Kịch bản được phép chạy</h2>
+        <label className="check"><input id="allow-scenario-pool" type="checkbox" />
+          Cho phép nhận và chạy kịch bản từ kho scenarios-pool của tài khoản đã ghép nối
+        </label>
+        <p className="muted">Kịch bản server được chạy trên profile đã cấp quyền, dùng biến và đường dẫn trong JSON gửi xuống. Chỉ bật khi tin cậy người quản lý kho.</p>
         <div id="scenarios" className="choice-list"></div>
         <p>
           <button className="primary" type="submit">

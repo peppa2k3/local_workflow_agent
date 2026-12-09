@@ -35,7 +35,7 @@ function CommandCard({ command, onDecision, onStop, onRerun }) {
     <article className={'run history-task history-task--' + (tones[state] ?? 'neutral')}>
       <div className="history-task-heading">
         <div>
-          <h3>{payload.scenario || action}</h3>
+          <h3>{payload.pool ? `${payload.pool.name} · v${payload.pool.revision} (kho server)` : payload.scenario || action}</h3>
           {payload.profile && <p className="history-profile">Profile · {payload.profile}</p>}
           {type !== 'run' && payload.scenario && <small>{action}</small>}
         </div>

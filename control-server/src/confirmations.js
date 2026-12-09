@@ -13,7 +13,7 @@ function reconcilePrompts(incoming, meta, previousPrompts) {
     }
     if (prompt.kind !== 'dashboard') {
       if (!meta.profiles.some(row => row.directory === p.profile && row.running) ||
-          !meta.scenarios.some(row => row.name === p.scenario) || !Number.isInteger(p.step) || p.step < 1)
+          !(meta.scenarios.some(row => row.name === p.scenario) || meta.allowScenarioPool === true && /^pool-[a-f0-9-]{36}$/.test(p.scenario)) || !Number.isInteger(p.step) || p.step < 1)
         c.fail('Invalid workflow confirmation');
       Object.assign(prompt, { profile: p.profile, scenario: p.scenario, step: p.step, duplicate: p.duplicate === true });
       if (p.name) prompt.name = c.text(p.name, 255);
