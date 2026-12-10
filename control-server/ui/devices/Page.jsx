@@ -19,8 +19,8 @@ export default function DevicesPage() {
 
         <div className="grid">
           <aside>
-            <div className="panel subtle">
-              <h2>Ghép thiết bị mới</h2>
+            <details className="panel subtle">
+              <summary>Ghép thiết bị mới</summary>
               <small>
                 Mở trang Remote trên máy local để tạo mã. Sau khi nhập mã tại đây, xác nhận tài khoản trên máy
                 đó.
@@ -38,8 +38,9 @@ export default function DevicesPage() {
                 </label>
                 <button type="submit">Gửi yêu cầu kết nối</button>
               </form>
-            </div>
+            </details>
             <h2>Thiết bị của bạn</h2>
+            <label>Tìm thiết bị<input id="device-search" type="search" placeholder="Tên thiết bị" /></label>
             <div id="devices" className="stack"></div>
           </aside>
           <div>

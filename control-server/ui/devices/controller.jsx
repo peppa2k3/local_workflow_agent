@@ -195,7 +195,7 @@ export function start() {
   function renderDevices() {
     deviceList.render(
       <DeviceList
-        devices={devices}
+        devices={devices.filter(d => d.name.toLocaleLowerCase('vi').includes($('device-search').value.trim().toLocaleLowerCase('vi')))}
         selected={selected}
         onSelect={(id) => {
           if (selected !== id) {
@@ -212,6 +212,7 @@ export function start() {
       />,
     );
   }
+  $('device-search').addEventListener('input', renderDevices);
   function renderDetail() {
     const d = devices.find((d) => d.id === selected);
     $('detail').hidden = !d;

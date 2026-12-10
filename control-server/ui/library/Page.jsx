@@ -67,7 +67,7 @@ export default function LibraryPage() {
       <h1 className="visually-hidden">Kho video</h1>
       {rule && (
         <div id="library">
-          <AssignmentSettings rule={rule} api={api} refresh={refresh} />
+          <details className="panel"><summary>Cài đặt giao việc tự động và hạn mức</summary><AssignmentSettings rule={rule} api={api} refresh={refresh} /><QuotaForm scenario={scenario} data={data} api={api} refresh={refresh} /></details>
           <section className="panel">
             <h2>Danh sách video</h2>
             <div className="library-filters">
@@ -118,7 +118,6 @@ export default function LibraryPage() {
               </label>
             </div>
             <div className="library-tools">
-              <QuotaForm scenario={scenario} data={data} api={api} refresh={refresh} />
               <div className="video-toolbar">
                 <label>
                   Video mỗi trang

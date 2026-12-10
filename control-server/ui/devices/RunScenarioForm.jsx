@@ -3,6 +3,7 @@ export function RunScenarioForm() {
     <div className="panel">
       <h2>Chạy kịch bản</h2>
       <p className="muted">Các kịch bản và biến bên dưới đã được máy local cho phép.</p>
+      <p><a href="/library">Mở kho video để chọn video và giao job →</a> · <a href="/scenarios-pool">Mở Scenario Pool →</a></p>
       <form id="run-form">
         <div className="two">
           <label>
