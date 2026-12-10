@@ -1,3 +1,4 @@
+import { ScenarioEditor } from './ScenarioEditor';
 import { useEffect, useRef, useState } from 'react';
 
 const sample = JSON.stringify({ name: 'Kịch bản dùng chung', variables: {}, steps: [{ action: 'wait', ms: 1000 }] }, null, 2);
@@ -8,6 +9,7 @@ export function ScenarioPool({ api }) {
   const [targets, setTargets] = useState({}), [variables, setVariables] = useState('{}');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const intent = useRef(null);
+  const [scheduledAt, setScheduledAt] = useState('');
   const [tab, setTab] = useState('library'), [query, setQuery] = useState('');
   const dirty = name !== (current?.name || '') || document !== (current ? JSON.stringify(current.document, null, 2) : sample);
   function navigate(next) { if (tab === 'editor' && dirty && !window.confirm('Bỏ các thay đổi chưa lưu?')) return; setTab(next); }
@@ -23,7 +25,7 @@ export function ScenarioPool({ api }) {
   function choose(item) {
     setCurrent(item); setName(item?.name || '');
     setDocument(item ? JSON.stringify(item.document, null, 2) : sample);
-    setVariables('{}'); intent.current = null; setMessage('');
+    setScheduledAt(''); setVariables('{}'); intent.current = null; setMessage('');
   }
   async function action(fn) {
     setBusy(true); setMessage('');
@@ -37,7 +39,7 @@ export function ScenarioPool({ api }) {
     <fieldset disabled={busy}>
     {tab === 'library' && <section><div className="pool-actions"><input aria-label="Tìm kịch bản" placeholder="Tìm tên hoặc ID…" value={query} onChange={e => setQuery(e.target.value)} /><button className="primary" onClick={() => { choose(null); setTab('editor'); }}>Tạo mới</button><button onClick={() => action(load)}>Làm mới</button></div>
     {!items.length && <p>Kho chưa có kịch bản. Tạo mới hoặc nhập JSON để bắt đầu.</p>}
-    {items.filter(i => (i.name + i.id).toLowerCase().includes(query.toLowerCase())).map(i => <article className="pool-item" key={i.id}><h3>{i.name}</h3><p className="muted">{i.id} · v{i.revision} · {i.document.steps.length} bước</p><div className="pool-actions"><button onClick={() => { choose(i); setTab('editor'); }}>Chỉnh sửa</button><button onClick={() => action(async () => { await navigator.clipboard.writeText(JSON.stringify(i.document,null,2)); setMessage('Đã copy JSON.'); })}>Copy JSON</button><button className="primary" onClick={() => { choose(i); setTab('dispatch'); }}>Gửi chạy</button></div></article>)}</section>}
+    {items.filter(i => (i.name + i.id).toLowerCase().includes(query.toLowerCase())).map(i => <article className="pool-item" key={i.id}><h3>{i.name}</h3><p className="muted">{i.id} · v{i.revision} · {i.document.steps.length} bước</p><div className="pool-actions"><button onClick={() => { choose(i); setTab('editor'); }}>Chỉnh sửa</button><button onClick={() => action(async () => { await navigator.clipboard.writeText(JSON.stringify(i.document,null,2)); setMessage('Đã copy JSON.'); })}>Copy JSON</button><button onClick={() => { choose(null); setName(i.name + ' (bản sao)'); setDocument(JSON.stringify(i.document,null,2)); setTab('editor'); }}>Clone kịch bản</button><button className="primary" onClick={() => { choose(i); setTab('dispatch'); }}>Gửi chạy</button></div></article>)}</section>}
     <section hidden={tab !== 'editor'}>
       <div className="two">
         <label>Kịch bản đã lưu<select value={current?.id || ''} onChange={e => { if (dirty && !window.confirm('Bỏ thay đổi chưa lưu?')) return; choose(items.find(i => i.id === e.target.value)); }}>
@@ -52,7 +54,8 @@ export function ScenarioPool({ api }) {
         action(async () => { const text = await file.text(); JSON.parse(text); setDocument(text); });
         e.target.value = '';
       }} /></label>
-      <div className="pool-actions"><button onClick={() => action(async () => setDocument(JSON.stringify(parseDocument(),null,2)))}>Format JSON</button><span role="alert">{validation || 'Cấu trúc hợp lệ; local kiểm tra action trước khi chạy.'}</span></div><label>Nội dung JSON<textarea aria-label="Nội dung JSON" rows={12} value={document} onChange={e => setDocument(e.target.value)} /></label>
+      <ScenarioEditor text={document} onChange={setDocument} />
+      <details><summary>JSON nâng cao / nhập JSON</summary><div className="pool-actions"><button onClick={() => action(async () => setDocument(JSON.stringify(parseDocument(),null,2)))}>Format JSON</button><span role="alert">{validation || 'Cấu trúc hợp lệ; local kiểm tra action trước khi chạy.'}</span></div><label>Nội dung JSON<textarea aria-label="Nội dung JSON" rows={12} value={document} onChange={e => setDocument(e.target.value)} /></label></details>
       <div className="pool-actions"><button type="button" disabled={!!validation || !name.trim()} onClick={() => action(async () => {
         const result = await api('/api/scenarios-pool', { action: 'save', id: current?.id, revision: current?.revision, name, document: parseDocument() });
         choose(result.scenario); await load(); setMessage('Đã lưu kịch bản trên server.');
@@ -74,14 +77,16 @@ export function ScenarioPool({ api }) {
         </select>
       </label>)}
       <details><summary>Biến khi chạy (tùy chọn)</summary><label>Thay biến khi chạy (JSON, có thể nhập đường dẫn riêng cho đợt chạy)<textarea aria-label="Thay biến khi chạy" rows={3} value={variables} onChange={e => { setVariables(e.target.value); intent.current = null; }} /></label>
-      </details><button type="button" className="primary" disabled={!current} onClick={() => action(async () => {
+      </details><label>Ngày và giờ chạy (để trống để chạy ngay)<input aria-label="Ngày và giờ chạy" type="datetime-local" value={scheduledAt} onChange={e => { setScheduledAt(e.target.value); intent.current = null; }} /></label><button type="button" className="primary" disabled={!current} onClick={() => action(async () => {
+        const time = scheduledAt ? new Date(scheduledAt).getTime() : undefined;
+        if (scheduledAt && (!Number.isFinite(time) || time < Math.floor(Date.now()/60000)*60000)) throw Error('Chọn phút hiện tại hoặc tương lai.');
         const overrides = JSON.parse(variables);
         if (!overrides || Array.isArray(overrides) || typeof overrides !== 'object' || Object.entries(overrides).some(([k,v]) => !Object.hasOwn(current.document.variables || {},k) || !['string','number','boolean'].includes(typeof v))) throw Error('Biến phải là object với key đã khai báo và giá trị chuỗi, số hoặc boolean.');
         const selected = Object.entries(targets).filter(([, profile]) => profile);
         if (!selected.length) throw Error('Chọn ít nhất một máy và profile.');
         if (!intent.current && !window.confirm('Gửi phiên bản đã lưu đến ' + selected.length + ' máy?')) return;
         intent.current ||= selected.map(([deviceId, profile]) => ({ requestId: crypto.randomUUID(), type: 'run', deviceId, profile,
-          scenario: 'pool-' + current.id, poolId: current.id, poolRevision: current.revision, variables: overrides }));
+          ...(time !== undefined && { scheduledAt: time }), scenario: 'pool-' + current.id, poolId: current.id, poolRevision: current.revision, variables: overrides }));
         const results = await Promise.allSettled(intent.current.map(payload => api('/api/commands', payload)));
         const failures = results.flatMap((r, index) => r.status === 'rejected' ? [`${devices.find(d => d.id === intent.current[index].deviceId)?.name}: ${r.reason.message}`] : []);
         setMessage(`Đã gửi ${results.length - failures.length}/${results.length} máy.${failures.length ? ' ' + failures.join('; ') + '. Bấm gửi lại để thử các máy lỗi.' : ''}`);

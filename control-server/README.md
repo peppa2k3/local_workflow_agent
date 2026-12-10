@@ -46,3 +46,5 @@ node tests/video-library.js
 ```
 
 Commit cả mã nguồn và tài nguyên do Vite xuất vào `control-server/web/`. Node và Docker phục vụ trực tiếp các tệp này. Khi phát triển có thể chạy `npm --prefix control-server run build -- --watch` cùng Control Server để build lại khi lưu.
+
+Scenarios pool dùng editor trực quan theo trang Kịch bản local: metadata, biến/tham chiếu, danh sách bước mở/thu, chọn action, đổi thứ tự, xóa và cấu hình nâng cao. Có thể chuyển sang JSON nâng cao mà không mất trường tùy chỉnh. Clone tạo bản nháp độc lập; đặt giờ chạy tại Gửi chạy. Các picker thao tác trực tiếp Chrome hoặc file Windows vẫn sử dụng tại máy local.
