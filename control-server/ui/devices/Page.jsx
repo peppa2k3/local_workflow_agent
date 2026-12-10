@@ -4,9 +4,12 @@ import {LoginPanel} from './LoginPanel.jsx';
 export default function DevicesPage() {
   return (
     <>
-      <header>
-        <div>
+      <header className="page-header">
+        <div className="page-heading">
           <h1>Điều khiển thiết bị</h1>
+          <p className="page-subtitle muted">
+            Theo dõi kết nối, trạng thái và tác vụ của các máy local.
+          </p>
         </div>
         <div id="account" className="account" hidden>
           <span id="email"></span>
@@ -45,7 +48,14 @@ export default function DevicesPage() {
           </aside>
           <div>
             <div id="empty" className="panel empty">
-              Chọn một thiết bị để xem trạng thái và chạy kịch bản.
+              <span className="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 48 48" focusable="false">
+                  <rect x="6" y="7" width="36" height="26" rx="4" />
+                  <path d="M16 41h16M24 33v8M10 28h28" />
+                </svg>
+              </span>
+              <h2>Chọn thiết bị để bắt đầu</h2>
+              <p>Chọn một thiết bị để xem trạng thái và chạy kịch bản.</p>
             </div>
             <section id="detail" hidden>
               <div className="panel">
