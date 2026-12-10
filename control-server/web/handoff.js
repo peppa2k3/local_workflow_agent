@@ -1,0 +1,1 @@
+function s(t){try{return JSON.parse(sessionStorage.getItem("control.dispatch."+t))||{}}catch{return{}}}function e(t,r){sessionStorage.setItem("control.dispatch."+t,JSON.stringify({...s(t),...r}))}export{s as r,e as s};
