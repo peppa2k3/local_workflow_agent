@@ -105,6 +105,7 @@ function updateSelection() {
   $('selectionCount').textContent = 'Đã chọn ' + selected.size;
   $('applyBulk').disabled = editing || !selected.size || !$('bulkOperation').value;
   $('clearSelection').disabled = !selected.size;
+  $('useInWorkflow').disabled = editing || selected.size !== 1;
 }
 function updateResults(rows) {
   const next = JSON.stringify(rows);
@@ -323,6 +324,14 @@ $('selectPage').onchange = () => {
   renderRows();
 };
 $('clearSelection').onclick = () => { selected.clear(); renderRows(); };
+$('useInWorkflow').onclick = () => {
+  if (selected.size !== 1) return;
+  const row = results.find(item => item.video_id === [...selected][0]);
+  const url = sourceUrl(row?.video_url);
+  if (!row || !url) return action(async () => { throw new Error('Video đã chọn không còn trong kết quả hoặc URL không hợp lệ.'); });
+  window.workflowStudioHandoff.save({ type: 'video', value: url, label: row.title || row.video_id });
+  location.assign('/?handoff=1');
+};
 $('bulkOperation').onchange = updateSelection;
 $('applyBulk').onclick = () => action(() => manageResults([...selected], $('bulkOperation').value));
 $('filter').onchange = resetPage;

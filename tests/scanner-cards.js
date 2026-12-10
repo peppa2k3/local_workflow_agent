@@ -41,6 +41,7 @@ const { chromium } = require('playwright');
     await page.route('https://scanner.test/**', async route => {
       const request = route.request();
       const url = new URL(request.url()).pathname;
+      if (url === '/') return route.fulfill({ contentType:'text/html', body:'<!doctype html><title>Workflow handoff</title>' });
       if (url === '/api/scanner/settings') return route.fulfill({ json: settings });
       if (url === '/api/scanner/status') return route.fulfill({ json: { rows, config: settings.config } });
       if (url === '/api/scanner/export') return route.fulfill({ json: rows.filter(row => row.status === 'synced') });
@@ -149,6 +150,14 @@ const { chromium } = require('playwright');
     const chunks = [];
     for await (const chunk of await download.createReadStream()) chunks.push(chunk);
     assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString()), rows.filter(row => row.status === 'synced'));
+    await cards.nth(1).locator('.scanner-row-select').check();
+    assert.equal(await page.locator('#useInWorkflow').isEnabled(), true);
+    assert.equal(await page.evaluate(() => typeof window.workflowStudioHandoff), 'object');
+    await page.locator('#useInWorkflow').click();
+    await page.waitForTimeout(300);
+    assert.equal(page.url(), 'https://scanner.test/?handoff=1', errors.join('\n'));
+    assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('workflow-studio-handoff'))),
+      { type:'video', value:'https://www.youtube.com/watch?v=abcdefghij2', label:'Video 2' });
     assert.deepEqual(errors, []);
     console.log('Scanner cards: metadata, empty values, filters, pagination, selection, review, deletion and JSON export passed');
   } finally {

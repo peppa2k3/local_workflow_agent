@@ -7,6 +7,7 @@ import Scanner from "./pages/Scanner.jsx";
 import confirmationScript from './confirmation.js?raw';
 import toastScript from "./toast.js?raw";
 import toastCss from "./styles/toast.css?raw";
+import handoffScript from "./workflow-handoff.js?raw";
 import common from "./styles/workspace.css?raw";
 import scenariosCss from "./styles/index.css?raw";
 import contentCss from "./styles/content.css?raw";
@@ -74,8 +75,11 @@ export function renderDashboard() {
         <body className={"workspace " + name}>
           <script dangerouslySetInnerHTML={{ __html: toastScript }} />
           <script dangerouslySetInnerHTML={{ __html: confirmationScript }} />
-          <Navigation current={path} />
-          <Page />
+          <script dangerouslySetInnerHTML={{ __html: handoffScript }} />
+          <div className="app-shell">
+            <Navigation current={path} />
+            <div className="app-main"><Page /></div>
+          </div>
           {controller && (
             <script dangerouslySetInnerHTML={{ __html: controller }} />
           )}

@@ -725,6 +725,18 @@ handle(() => editTask(async () => {
   const names = [...$('scenarioSelect').options].map(option => option.value);
   if (names.length) await load(names.includes(fileName) ? fileName : names[0]);
   else { fileName = 'my-workflow'; scenario = { name: 'Kịch bản mới', steps: [{ action: 'openUrl', ...defaults.openUrl }] }; $('fileName').value = fileName; render(); }
+  if (new URLSearchParams(location.search).has('handoff')) {
+    const handoff = window.workflowStudioHandoff.take();
+    history.replaceState(null, '', location.pathname);
+    if (handoff) {
+      const name = handoff.type === 'video' ? 'video_url' : 'ten_file';
+      const values = collectVariables();
+      values[name] = handoff.value;
+      variableDrafts = Object.entries(values).map(([key, value]) => ({ name: key, value: String(value) }));
+      renderVariables();
+      notice(`Đã đưa ${handoff.label || handoff.value} vào biến ${name}. Kiểm tra biến rồi Lưu hoặc Chạy kịch bản.`);
+    } else notice('Không còn dữ liệu để chuyển vào kịch bản.', true);
+  }
 }));
 document.addEventListener('visibilitychange', () => {
   clearTimeout(statusTimer);

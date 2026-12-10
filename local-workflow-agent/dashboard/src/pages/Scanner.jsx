@@ -14,9 +14,10 @@ export default function Scanner() {
           </button>
         </PageHeader>
         <p id="state" className="muted"></p>
-        <div id="scanner-settings">
-          <ScannerEditor />
-        </div>
+        <details className="scanner-config">
+          <summary>Cấu hình bộ lọc và nhóm từ khóa</summary>
+          <div id="scanner-settings"><ScannerEditor /></div>
+        </details>
         <section className="panel scanner-results">
           <div className="row scanner-results-heading">
             <h2>Kết quả gần nhất</h2>
@@ -93,6 +94,7 @@ function SelectionToolbar() {
         <span id="selectionCount" role="status">
           Đã chọn 0
         </span>
+        <button id="useInWorkflow" type="button" disabled>Kịch bản với video đã chọn →</button>
         <Field label="Thao tác với mục đã chọn">
           <select id="bulkOperation">
             <option value="">Chọn thao tác</option>

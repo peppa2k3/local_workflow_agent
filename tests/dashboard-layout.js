@@ -46,6 +46,7 @@ const { chromium } = require('playwright');
       }
     }
     await page.goto('http://workspace.test/scanner');
+    await page.locator('.scanner-config > summary').click();
     await page.locator('#config button:enabled').waitFor();
     await page.locator('#state').getByText(/3\/80/).waitFor();
     await page.locator('#resetQuota').click();
@@ -60,6 +61,7 @@ const { chromium } = require('playwright');
     await page.locator('#keywordForm button').click();
     await page.locator('#keywordNote').getByText(/Đã lưu/).waitFor();
     await page.reload();
+    await page.locator('.scanner-config > summary').click();
     await page.locator('#config button:enabled').waitFor();
     assert.equal(await page.locator('#minViews').inputValue(),'1250');
     assert.equal(await page.locator('#keywords').inputValue(),'[test]\nâm nhạc');

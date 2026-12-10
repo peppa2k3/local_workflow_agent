@@ -43,6 +43,14 @@ function renderRows() {
     const tr = document.createElement('tr');
     for (const [, value] of types[selected].columns) { const td = document.createElement('td'); td.textContent = String(value(row) ?? '—'); tr.append(td); }
     const td = document.createElement('td'), detail = document.createElement('button'); detail.textContent = 'Chi tiết'; detail.onclick = () => showDetail(row); td.append(detail);
+    if (selected === 'downloads' && typeof row.file_path === 'string' && row.file_path.trim()) {
+      const workflow = document.createElement('button'); workflow.textContent = 'Dùng trong kịch bản'; workflow.style.marginLeft = '6px';
+      workflow.onclick = () => {
+        window.workflowStudioHandoff.save({ type: 'file', value: row.file_path, label: row.title || row.file_name || row.file_path });
+        location.assign('/?handoff=1');
+      };
+      td.append(workflow);
+    }
     if (['pages','publications'].includes(selected)) {
       const edit = document.createElement('button'); edit.textContent = 'Sửa'; edit.style.marginLeft = '6px'; edit.onclick = () => selected === 'pages' ? editPage(row) : editPublication(row); td.append(edit);
     }

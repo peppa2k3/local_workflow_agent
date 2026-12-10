@@ -24,7 +24,7 @@ const { chromium } = require('playwright');
         await navigation.waitForURL('https://navigation.test' + route);
         const nav = navigation.getByRole('navigation', { name: 'Điều hướng chính', exact: true });
         assert.equal(await nav.locator('[aria-current=page]').getAttribute('href'), route);
-        assert.equal(await nav.locator('.site-links a').count(), 4);
+        assert.equal(await nav.locator('a').count(), 4);
         assert(await nav.evaluate(el => el.scrollWidth <= el.clientWidth));
       }
     }

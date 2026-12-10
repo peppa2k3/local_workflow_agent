@@ -7,13 +7,14 @@ const destinations = [
 
 export function Navigation({ current }) {
   return (
-    <nav className="site-nav" aria-label="Điều hướng chính">
+    <aside className="site-nav">
       <div className="nav-inner">
         <a className="site-brand" href="/">
           <i aria-hidden="true" />
-          Workflow Studio
+          <span>Workflow Studio<small>Local Agent</small></span>
         </a>
-        <div className="site-links">
+        <nav className="site-links" aria-label="Điều hướng chính">
+          <span className="nav-label">WORKSPACE</span>
           {destinations.map(([url, label]) => (
             <a
               key={url}
@@ -23,9 +24,10 @@ export function Navigation({ current }) {
               {label}
             </a>
           ))}
-        </div>
+        </nav>
+        <div className="nav-foot">Local Workflow Studio</div>
       </div>
-    </nav>
+    </aside>
   );
 }
 

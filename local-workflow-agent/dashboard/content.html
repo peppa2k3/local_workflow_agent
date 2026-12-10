@@ -131,15 +131,42 @@ code{font-family:Consolas,monospace;font-size:12px}
 .workspace.scanner .scanner-editor { grid-template-columns: minmax(0,1.1fr) minmax(0,.9fr) }
 .workspace.scanner .scanner-thresholds { grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)) }
 .workspace.scanner .scanner-thresholds input { width:100% }
+.workspace.scanner .scanner-config { margin:0 0 16px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--panel) }
+.workspace.scanner .scanner-config > summary { padding:13px 2px; color:var(--accent); cursor:pointer; font-weight:650 }
+.workspace.scanner .scanner-config[open] { padding-bottom:14px }
+.workspace.scanner .scanner-config > div { padding-top:4px }
+.workspace.scanner .scanner-results-heading { flex-wrap:wrap; align-items:center }
+.workspace.scanner .scanner-results-heading h2 { margin-right:auto }
+.workspace.scanner #useInWorkflow { border-color:#37856e }
 .workspace .two > *, .workspace .tool-group > * { min-width:0 }
 .workspace.remote .two { align-items:start }
 .workspace.remote .panel label { margin-block:10px }
 .workspace.content .metric strong { color:var(--accent) }
 .workspace.content .main { min-height:0 }
+.app-shell { display:grid; grid-template-columns:232px minmax(0,1fr); min-height:100vh }
+.workspace .site-nav { position:sticky; top:0; height:100vh; z-index:5; border:0; border-right:1px solid var(--line); background:#101a22 }
+.workspace .nav-inner { width:100%; max-width:none; height:100%; margin:0; padding:22px 14px 16px; display:flex; flex-direction:column; align-items:stretch; gap:24px }
+.workspace .site-brand { padding:0 8px; align-items:center; gap:11px }
+.workspace .site-brand i { flex:0 0 27px }
+.workspace .site-brand span { display:grid; line-height:1.25 }
+.workspace .site-brand small { color:var(--dim); font-size:11px; font-weight:400; margin-top:3px }
+.workspace .site-links { display:grid; gap:5px; align-content:start }
+.workspace .nav-label { padding:0 10px 4px; color:#778da4; font-size:10px; letter-spacing:1.4px }
+.workspace .site-links a { display:flex; align-items:center; min-height:42px; padding:9px 10px; border:1px solid transparent; border-radius:8px }
+.workspace .site-links a[aria-current=page] { border-color:#28584d; background:#18362f; color:#a4f3d9 }
+.nav-foot { margin-top:auto; padding:12px 9px; border-top:1px solid var(--line); color:var(--dim); font-size:12px }
+.nav-agent-dot { display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:var(--accent) }
+.app-main { min-width:0 }
+.app-main > main.shell,.app-main > main.main { max-width:1440px }
 @media(max-width:720px) {
-  .nav-inner { gap:8px; padding-block:10px; align-items:start; flex-direction:column }
-  .workspace .site-links { width:100%; gap:2px }
-  .workspace .site-links a { padding:6px 8px; font-size:13px }
+  .app-shell { display:block }
+  .workspace .site-nav { position:sticky; top:0; height:auto; border-right:0; border-bottom:1px solid var(--line) }
+  .workspace .nav-inner { height:auto; padding:9px 14px; gap:8px }
+  .workspace .site-brand { font-size:14px }
+  .workspace .site-brand i { width:21px; height:21px; flex-basis:21px; border-width:5px }
+  .workspace .site-brand small,.nav-foot,.nav-label { display:none }
+  .workspace .site-links { display:flex; width:100%; gap:4px; overflow-x:auto; scrollbar-width:thin }
+  .workspace .site-links a { flex:0 0 auto; min-height:36px; padding:6px 9px; font-size:13px; white-space:nowrap }
   .workspace.index .shell > .toolbar,.workspace.scanner .scanner-editor,.workspace.index .editor .two { grid-template-columns:minmax(0,1fr) }
   .workspace.index .editor-head { display:grid; grid-template-columns:minmax(0,1fr); align-items:start }
   .workspace.index .editor-head :is(input,select) { width:100% }
@@ -276,7 +303,22 @@ code{font-family:Consolas,monospace;font-size:12px}
   catch (error) { window.toast.error(error.message); return false; }
   finally { dialog.remove(); }
 };
-</script><nav class="site-nav" aria-label="Điều hướng chính"><div class="nav-inner"><a class="site-brand" href="/"><i aria-hidden="true"></i>Workflow Studio</a><div class="site-links"><a href="/">Kịch bản</a><a href="/content" aria-current="page">Quản lý nội dung</a><a href="/remote">Remote Control</a><a href="/scanner">Scan YouTube</a></div></div></nav><div><main class="main"><header class="page-heading"><div><h1>Kho nội dung</h1><p>Theo dõi clip, trang đích và các lượt đăng.</p></div><button id="refresh">Làm mới dữ liệu</button></header><section class="connection" aria-label="Kết nối MongoDB Atlas"><div class="connection-head"><div><h2>MongoDB Atlas<!-- --> <span class="badge" id="connectionBadge">Đang kiểm tra</span></h2><p id="connectionInfo" class="muted">Database: team_content</p></div><div class="actions"><button id="ping">Kiểm tra kết nối</button><button id="reconnect">Đọc lại .env / kết nối</button><button id="sync" class="primary">Đồng bộ ngay</button></div></div><p id="connectionHelp" class="muted" style="margin-top:12px"></p></section><div class="metrics" aria-label="Tổng quan"><div class="metric"><span class="muted">Clip đã tải</span><strong id="countDownloads">—</strong></div><div class="metric"><span class="muted">Lượt upload</span><strong id="countUploads">—</strong></div><div class="metric"><span class="muted">Asset nội dung</span><strong id="countAssets">—</strong></div><div class="metric"><span class="muted">Publication</span><strong id="countPublications">—</strong></div></div><div class="tabs" id="tabs" role="tablist" aria-label="Loại dữ liệu"></div><form class="filters" id="searchForm"><label class="search">Tìm kiếm<input id="search" placeholder="Tiêu đề, URL hoặc mã nội dung…" maxLength="256"/></label><label id="activeFilterLabel" hidden="">Trạng thái page<select id="activeFilter"><option value="">Tất cả</option><option value="true">Đang hoạt động</option><option value="false">Đã ngừng</option></select></label><button type="submit">Tìm kiếm</button><button id="newPage" type="button" class="primary" hidden="">＋ Thêm page</button></form><div id="message" class="message" role="status"></div><div class="table-wrap"><table id="catalogTable"><thead id="tableHead"></thead><tbody id="tableBody"></tbody></table><div id="empty" class="empty" hidden="">Chưa có dữ liệu.</div></div><div class="footer"><span id="tableStatus"></span><div class="actions"><button id="previous">← Trước</button><button id="next">Sau →</button></div></div></main></div><dialog id="pageDialog"><form id="pageForm"><h2 id="pageTitle">Thêm page</h2><p class="muted">Page được lưu trong database dùng chung. Các lượt upload có thể chọn trực tiếp page này.</p><label class="dashboard-field">Tên page<input id="pageName" required="" maxLength="256"/></label><label class="dashboard-field">Nền tảng<input id="pagePlatform" required="" maxLength="64" value="Facebook"/></label><label class="dashboard-field">URL page<input id="pageUrl" type="url" placeholder="https://www.facebook.com/..."/></label><label class="dashboard-field">Trạng thái<select id="pageActive"><option value="true">Đang hoạt động</option><option value="false">Ngừng hoạt động</option></select></label><p id="pageError" class="message error" role="alert"></p><div class="actions"><button type="button" data-close="pageDialog">Hủy</button><button id="savePage" class="primary" type="submit">Lưu page</button></div></form></dialog><dialog id="publicationDialog"><form id="publicationForm"><h2>Sửa publication</h2><p class="muted">Cập nhật metadata của bản ghi hiện tại. Để trống ngày đăng nếu chưa xác nhận bài đã xuất bản.</p><label>Mô tả<textarea id="publicationDesc" maxLength="20000"></textarea></label><label class="dashboard-field">Link bài đã đăng<input id="postUrl" type="url"/></label><label class="dashboard-field">Ngày đăng (Asia/Bangkok, UTC+7)<input id="publishedAt" type="datetime-local"/></label><p id="publicationError" class="message error" role="alert"></p><div class="actions"><button type="button" data-close="publicationDialog">Hủy</button><button id="savePublication" class="primary" type="submit">Lưu publication</button></div></form></dialog><dialog id="detailDialog"><h2 id="detailTitle">Chi tiết</h2><div id="detailBody"></div><div class="actions" style="margin-top:18px"><button id="copyId">Sao chép ID</button><button data-close="detailDialog">Đóng</button></div></dialog><script>const $ = id => document.getElementById(id);
+</script><script>window.workflowStudioHandoff = {
+  save(value) {
+    sessionStorage.setItem('workflow-studio-handoff', JSON.stringify(value));
+  },
+  take() {
+    const raw = sessionStorage.getItem('workflow-studio-handoff');
+    sessionStorage.removeItem('workflow-studio-handoff');
+    if (!raw) return null;
+    try {
+      const value = JSON.parse(raw);
+      if (!value || !['video', 'file'].includes(value.type) || typeof value.value !== 'string' || !value.value) return null;
+      return value;
+    } catch { return null; }
+  }
+};
+</script><div class="app-shell"><aside class="site-nav"><div class="nav-inner"><a class="site-brand" href="/"><i aria-hidden="true"></i><span>Workflow Studio<small>Local Agent</small></span></a><nav class="site-links" aria-label="Điều hướng chính"><span class="nav-label">WORKSPACE</span><a href="/">Kịch bản</a><a href="/content" aria-current="page">Quản lý nội dung</a><a href="/remote">Remote Control</a><a href="/scanner">Scan YouTube</a></nav><div class="nav-foot">Local Workflow Studio</div></div></aside><div class="app-main"><div><main class="main"><header class="page-heading"><div><h1>Kho nội dung</h1><p>Theo dõi clip, trang đích và các lượt đăng.</p></div><button id="refresh">Làm mới dữ liệu</button></header><section class="connection" aria-label="Kết nối MongoDB Atlas"><div class="connection-head"><div><h2>MongoDB Atlas<!-- --> <span class="badge" id="connectionBadge">Đang kiểm tra</span></h2><p id="connectionInfo" class="muted">Database: team_content</p></div><div class="actions"><button id="ping">Kiểm tra kết nối</button><button id="reconnect">Đọc lại .env / kết nối</button><button id="sync" class="primary">Đồng bộ ngay</button></div></div><p id="connectionHelp" class="muted" style="margin-top:12px"></p></section><div class="metrics" aria-label="Tổng quan"><div class="metric"><span class="muted">Clip đã tải</span><strong id="countDownloads">—</strong></div><div class="metric"><span class="muted">Lượt upload</span><strong id="countUploads">—</strong></div><div class="metric"><span class="muted">Asset nội dung</span><strong id="countAssets">—</strong></div><div class="metric"><span class="muted">Publication</span><strong id="countPublications">—</strong></div></div><div class="tabs" id="tabs" role="tablist" aria-label="Loại dữ liệu"></div><form class="filters" id="searchForm"><label class="search">Tìm kiếm<input id="search" placeholder="Tiêu đề, URL hoặc mã nội dung…" maxLength="256"/></label><label id="activeFilterLabel" hidden="">Trạng thái page<select id="activeFilter"><option value="">Tất cả</option><option value="true">Đang hoạt động</option><option value="false">Đã ngừng</option></select></label><button type="submit">Tìm kiếm</button><button id="newPage" type="button" class="primary" hidden="">＋ Thêm page</button></form><div id="message" class="message" role="status"></div><div class="table-wrap"><table id="catalogTable"><thead id="tableHead"></thead><tbody id="tableBody"></tbody></table><div id="empty" class="empty" hidden="">Chưa có dữ liệu.</div></div><div class="footer"><span id="tableStatus"></span><div class="actions"><button id="previous">← Trước</button><button id="next">Sau →</button></div></div></main></div><dialog id="pageDialog"><form id="pageForm"><h2 id="pageTitle">Thêm page</h2><p class="muted">Page được lưu trong database dùng chung. Các lượt upload có thể chọn trực tiếp page này.</p><label class="dashboard-field">Tên page<input id="pageName" required="" maxLength="256"/></label><label class="dashboard-field">Nền tảng<input id="pagePlatform" required="" maxLength="64" value="Facebook"/></label><label class="dashboard-field">URL page<input id="pageUrl" type="url" placeholder="https://www.facebook.com/..."/></label><label class="dashboard-field">Trạng thái<select id="pageActive"><option value="true">Đang hoạt động</option><option value="false">Ngừng hoạt động</option></select></label><p id="pageError" class="message error" role="alert"></p><div class="actions"><button type="button" data-close="pageDialog">Hủy</button><button id="savePage" class="primary" type="submit">Lưu page</button></div></form></dialog><dialog id="publicationDialog"><form id="publicationForm"><h2>Sửa publication</h2><p class="muted">Cập nhật metadata của bản ghi hiện tại. Để trống ngày đăng nếu chưa xác nhận bài đã xuất bản.</p><label>Mô tả<textarea id="publicationDesc" maxLength="20000"></textarea></label><label class="dashboard-field">Link bài đã đăng<input id="postUrl" type="url"/></label><label class="dashboard-field">Ngày đăng (Asia/Bangkok, UTC+7)<input id="publishedAt" type="datetime-local"/></label><p id="publicationError" class="message error" role="alert"></p><div class="actions"><button type="button" data-close="publicationDialog">Hủy</button><button id="savePublication" class="primary" type="submit">Lưu publication</button></div></form></dialog><dialog id="detailDialog"><h2 id="detailTitle">Chi tiết</h2><div id="detailBody"></div><div class="actions" style="margin-top:18px"><button id="copyId">Sao chép ID</button><button data-close="detailDialog">Đóng</button></div></dialog></div></div><script>const $ = id => document.getElementById(id);
 const token = '__LOCAL_AGENT_DASHBOARD_TOKEN__';
 const dateFormat = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'medium' });
 const date = value => value && Number.isFinite(new Date(value).getTime()) ? dateFormat.format(new Date(value)) : '—';
@@ -321,6 +363,14 @@ function renderRows() {
     const tr = document.createElement('tr');
     for (const [, value] of types[selected].columns) { const td = document.createElement('td'); td.textContent = String(value(row) ?? '—'); tr.append(td); }
     const td = document.createElement('td'), detail = document.createElement('button'); detail.textContent = 'Chi tiết'; detail.onclick = () => showDetail(row); td.append(detail);
+    if (selected === 'downloads' && typeof row.file_path === 'string' && row.file_path.trim()) {
+      const workflow = document.createElement('button'); workflow.textContent = 'Dùng trong kịch bản'; workflow.style.marginLeft = '6px';
+      workflow.onclick = () => {
+        window.workflowStudioHandoff.save({ type: 'file', value: row.file_path, label: row.title || row.file_name || row.file_path });
+        location.assign('/?handoff=1');
+      };
+      td.append(workflow);
+    }
     if (['pages','publications'].includes(selected)) {
       const edit = document.createElement('button'); edit.textContent = 'Sửa'; edit.style.marginLeft = '6px'; edit.onclick = () => selected === 'pages' ? editPage(row) : editPublication(row); td.append(edit);
     }
