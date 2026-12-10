@@ -3,7 +3,7 @@ const c = require('../shared/remote-protocol');
 const { linkRun } = require('./video-library');
 const assignment = require('./assignment');
 const scenarioPool = require('./scenarios-pool');
-const { ACTIVE, SCHEDULE_STATES, RESERVED, createCommand } = require('./command-record');
+const { ACTIVE, SCHEDULE_STATES, RESERVED, PENDING_RUN, createCommand } = require('./command-record');
 const TERMINAL = ['succeeded', 'failed', 'cancelled', 'interrupted', 'rejected', 'unknown', 'expired'];
 const clipTargetId = id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
 const clipName = name => typeof name === 'string' && name.length <= 255 &&
@@ -200,6 +200,7 @@ function createCommandApi(store) {
         payload.pool = scenarioPool.runSnapshot(store, user.id, data);
         payload.scenario = 'pool-' + payload.pool.id;
       }
+      if (data.videoRecordId !== undefined) payload.videoRecordId = c.uuid(data.videoRecordId);
       if (data.scheduledAt !== undefined) {
         validateTime(data.scheduledAt);
         payload.scheduledAt = data.scheduledAt;
@@ -250,6 +251,11 @@ function createCommandApi(store) {
       if (type === 'stop') {
         const run = store.get('command', payload.runId);
         if (run.state === 'queued' || SCHEDULE_STATES.includes(run.state)) { run.state = 'cancelled'; run.updated = Date.now(); store.put('command', run, user.id); command.state = 'succeeded'; }
+      }
+      if (payload.videoRecordId) {
+        const clip = store.get('video', payload.videoRecordId);
+        if (!clip || clip.owner !== user.id || clip.video_url !== payload.variables.video_url) c.fail('Video đã thay đổi hoặc không còn trong kho.',409);
+        if (clip.used || clip.job_ids.some(id => PENDING_RUN.has(store.get('command',id)?.state))) c.fail('Video đã dùng hoặc đang có job.',409);
       }
       linkRun(store, command);
       store.put('command', command, user.id);

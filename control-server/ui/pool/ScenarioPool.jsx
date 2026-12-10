@@ -1,9 +1,10 @@
+import { saveDraft } from '../shared/handoff.js';
 import { ScenarioEditor } from './ScenarioEditor';
 import { useEffect, useRef, useState } from 'react';
 
 const sample = JSON.stringify({ name: 'Kịch bản dùng chung', variables: {}, steps: [{ action: 'wait', ms: 1000 }] }, null, 2);
 
-export function ScenarioPool({ api }) {
+export function ScenarioPool({ api, email }) {
   const [items, setItems] = useState([]), [devices, setDevices] = useState([]);
   const [current, setCurrent] = useState(null), [name, setName] = useState(''), [document, setDocument] = useState(sample);
   const [targets, setTargets] = useState({}), [variables, setVariables] = useState('{}');
@@ -33,13 +34,14 @@ export function ScenarioPool({ api }) {
   }
   return <section className="panel" id="scenarios-pool" aria-labelledby="pool-title">
     <h2 id="pool-title">Scenarios pool · Kho kịch bản dùng chung</h2>
+    <a href="/devices?draft=1">Quay về giao việc</a>
     <p className="muted">Kho của tài khoản này dùng chung cho các máy đã ghép nối. Tại Remote trên local, bật quyền nhận kịch bản server và cấp quyền profile trước khi chạy.</p>
     <div className="pool-stats"><div><strong>{items.length}</strong>Kịch bản</div><div><strong>{devices.filter(d => d.online).length}/{devices.length}</strong>Local online</div><div><strong>{devices.filter(d => d.online && !d.revoked && d.metadata.allowScenarioPool && d.metadata.profiles?.length).length}</strong>Sẵn sàng chạy</div></div>
     <nav className="pool-tabs" aria-label="Chức năng kho">{[['library','Kho kịch bản'],['editor','Chỉnh sửa'],['dispatch','Gửi chạy']].map(([key,label]) => <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => navigate(key)}>{label}</button>)}</nav>
     <fieldset disabled={busy}>
     {tab === 'library' && <section><div className="pool-actions"><input aria-label="Tìm kịch bản" placeholder="Tìm tên hoặc ID…" value={query} onChange={e => setQuery(e.target.value)} /><button className="primary" onClick={() => { choose(null); setTab('editor'); }}>Tạo mới</button><button onClick={() => action(load)}>Làm mới</button></div>
     {!items.length && <p>Kho chưa có kịch bản. Tạo mới hoặc nhập JSON để bắt đầu.</p>}
-    {items.filter(i => (i.name + i.id).toLowerCase().includes(query.toLowerCase())).map(i => <article className="pool-item" key={i.id}><h3>{i.name}</h3><p className="muted">{i.id} · v{i.revision} · {i.document.steps.length} bước</p><div className="pool-actions"><button onClick={() => { choose(i); setTab('editor'); }}>Chỉnh sửa</button><button onClick={() => action(async () => { await navigator.clipboard.writeText(JSON.stringify(i.document,null,2)); setMessage('Đã copy JSON.'); })}>Copy JSON</button><button onClick={() => { choose(null); setName(i.name + ' (bản sao)'); setDocument(JSON.stringify(i.document,null,2)); setTab('editor'); }}>Clone kịch bản</button><button className="primary" onClick={() => { choose(i); setTab('dispatch'); }}>Gửi chạy</button></div></article>)}</section>}
+    {items.filter(i => (i.name + i.id).toLowerCase().includes(query.toLowerCase())).map(i => <article className="pool-item" key={i.id}><h3>{i.name}</h3><p className="muted">{i.id} · v{i.revision} · {i.document.steps.length} bước</p><div className="pool-actions"><button onClick={() => { choose(i); setTab('editor'); }}>Chỉnh sửa</button><button onClick={() => action(async () => { await navigator.clipboard.writeText(JSON.stringify(i.document,null,2)); setMessage('Đã copy JSON.'); })}>Copy JSON</button><button onClick={() => { choose(null); setName(i.name + ' (bản sao)'); setDocument(JSON.stringify(i.document,null,2)); setTab('editor'); }}>Clone kịch bản</button><button className="primary" onClick={() => { saveDraft(email,{ pool:{id:i.id,revision:i.revision}, scenario:'pool-'+i.id, fields:{}, clips:{} }); location.assign('/devices?draft=1'); }}>Giao cho thiết bị</button><button onClick={() => { choose(i); setTab('dispatch'); }}>Gửi nhiều máy</button></div></article>)}</section>}
     <section hidden={tab !== 'editor'}>
       <div className="two">
         <label>Kịch bản đã lưu<select value={current?.id || ''} onChange={e => { if (dirty && !window.confirm('Bỏ thay đổi chưa lưu?')) return; choose(items.find(i => i.id === e.target.value)); }}>

@@ -3,6 +3,7 @@ import { createApi } from '../shared/api.js';
 
 export function useLibrary() {
   const token = useRef('');
+  const [email, setEmail] = useState('');
   const [api] = useState(() =>
     createApi(
       () => token.current,
@@ -20,7 +21,8 @@ export function useLibrary() {
   useEffect(() => {
     let active = true;
     async function loadRule() {
-      token.current = (await api('/api/me')).csrf;
+      const me = await api('/api/me');
+      token.current = me.csrf; setEmail(me.email);
       const value = await api('/api/scanner/assignment');
       if (active) setRule(value);
     }
@@ -69,5 +71,5 @@ export function useLibrary() {
     };
   }, [refresh, filter]);
 
-  return { api, rule, query, setQuery, filter, setFilter, data, refresh, selected, setSelected };
+  return { email, api, rule, query, setQuery, filter, setFilter, data, refresh, selected, setSelected };
 }

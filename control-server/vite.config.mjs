@@ -42,7 +42,7 @@ export default defineConfig({
           return asset.names.includes('app.css') || asset.names.includes('devices-entry.css') ? 'style.css' : '[name][extname]';
         },
         manualChunks(id) {
-          if (id.includes('/node_modules/') || id.endsWith('/shared/api.js')) return 'runtime';
+          if (id.includes('/node_modules/') || id.endsWith('/shared/api.js') || id.endsWith('/shared/handoff.js')) return 'runtime';
         },
       },
     },

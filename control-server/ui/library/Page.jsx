@@ -1,3 +1,4 @@
+import { readDraft, saveDraft, clearDraft } from '../shared/handoff.js';
 import { useState } from 'react';
 import { useLibrary } from './useLibrary.js';
 import { VideoCard } from './VideoCard.jsx';
@@ -44,7 +45,7 @@ function QuotaForm({ scenario, data, api, refresh }) {
 }
 
 export default function LibraryPage() {
-  const { api, rule, query, setQuery, filter, setFilter, data, refresh, selected, setSelected } =
+  const { email, api, rule, query, setQuery, filter, setFilter, data, refresh, selected, setSelected } =
     useLibrary();
   const [deviceId, setDeviceId] = useState('');
   const [scenarioName, setScenarioName] = useState('');
@@ -69,7 +70,7 @@ export default function LibraryPage() {
         <div id="library">
           <details className="panel"><summary>Cài đặt giao việc tự động và hạn mức</summary><AssignmentSettings rule={rule} api={api} refresh={refresh} /><QuotaForm scenario={scenario} data={data} api={api} refresh={refresh} /></details>
           <section className="panel">
-            <h2>Danh sách video</h2>
+            <h2>Danh sách video</h2><a href="/devices?draft=1">Quay về giao việc</a>
             <div className="library-filters">
               <label>
                 Tìm video
@@ -148,6 +149,7 @@ export default function LibraryPage() {
                 <VideoCard
                   key={video.id}
                   video={video}
+                  onDispatch={() => { saveDraft(email, { video: { id: video.id, title: video.title, url: video.video_url } }); location.assign('/devices?draft=1'); }}
                   selected={selected.has(video.id)}
                   onSelect={(checked) => toggle(video.id, checked)}
                   onTag={(tag) => {

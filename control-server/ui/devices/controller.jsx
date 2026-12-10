@@ -1,3 +1,4 @@
+import { readDraft, saveDraft, clearDraft } from '../shared/handoff.js';
 import { createHistory } from './history.jsx';
 import { openClipPicker } from './clipPicker.js';
 import { el } from './forms.js';
@@ -69,7 +70,8 @@ export function start() {
     getDevice: () => selected,
   });
   function loginView() {
-
+    if (email) clearDraft(email);
+    draft = {}; pool = null; restore = false; followClock = true;
     closeClipPicker?.();
     reset();
     csrf = '';
@@ -83,8 +85,25 @@ export function start() {
     $('account').hidden = true;
     $('login').hidden = false;
   }
-  function accountView(value) {
+  let email, draft = {}, pool = null, restore = false;
+  function saveForm() {
+    if (!email || !selected) return;
+    const fields = Object.fromEntries([...$('variables').querySelectorAll('[data-variable]')].map(check =>
+      [check.dataset.variable, { checked:check.checked, value:check.closest('.two').querySelector('fieldset input').value }]));
+    saveDraft(email,{video:draft.video || null,pool:pool && {id:pool.id,revision:pool.revision},device:selected,profile:$('run-profile').value,scenario:$('run-scenario').value,
+      fields,clips:clipSelections,time:followClock ? '' : scheduleTime.value});
+  }
+  for (const link of document.querySelectorAll('a[href="/library"], a[href="/scenarios-pool"]')) link.addEventListener('click', saveForm);
+  async function accountView(value) {
     csrf = value.csrf;
+    email = value.email;
+    if (new URLSearchParams(location.search).has('draft')) {
+      draft = readDraft(email); selected = draft.device || ''; restore = true;
+      if (draft.pool) await api('/api/scenarios-pool').then(({scenarios}) => {
+        pool = scenarios.find(i => i.id === draft.pool.id && i.revision === draft.pool.revision);
+        if (!pool) message('Kịch bản kho đã thay đổi. Hãy chọn lại phiên bản.', true);
+      }).catch(e => message(e.message,true));
+    }
 
     $('email').textContent = value.email;
     $('account').hidden = false;
@@ -110,7 +129,7 @@ export function start() {
     runIntent = null;
     clipSelections = {};
     const d = devices.find((d) => d.id === selected),
-      s = d?.metadata.scenarios?.find((s) => s.name === $('run-scenario').value);
+      s = pool && $('run-scenario').value === 'pool-'+pool.id ? {variables:Object.keys(pool.document.variables || {})} : d?.metadata.scenarios?.find((s) => s.name === $('run-scenario').value);
     $('variables').replaceChildren();
     for (const name of s?.variables || []) {
       const row = el('div', undefined, 'two'),
@@ -274,12 +293,30 @@ export function start() {
     const signature = JSON.stringify([
       d.id,
       d.metadata.profiles?.map((p) => [p.directory, p.name]),
-      d.metadata.scenarios,
+      d.metadata.scenarios, d.metadata.allowScenarioPool,
     ]);
     if (signature !== formSignature) {
       options($('run-profile'), d.metadata.profiles || [], 'directory', 'name');
-      options($('run-scenario'), d.metadata.scenarios || [], 'name', 'name');
+      const available = (d.metadata.scenarios || []).map(s => ({name:s.name,label:s.name}));
+      if (pool && d.metadata.allowScenarioPool) available.push({name:'pool-'+pool.id,label:pool.name+' · v'+pool.revision});
+      options($('run-scenario'), available, 'name', 'label');
+      if (restore) {
+        if (draft.profile && draft.device === selected) $('run-profile').value = draft.profile;
+        if (draft.scenario) $('run-scenario').value = draft.scenario;
+        if (draft.time) { followClock=false; scheduleTime.value=draft.time; }
+      }
       renderVariables();
+      if (restore) {
+        for (const check of $('variables').querySelectorAll('[data-variable]')) {
+          const saved = draft.fields?.[check.dataset.variable];
+          if (saved) { check.checked=saved.checked; const field=check.closest('.two').querySelector('fieldset'); field.disabled=!saved.checked; field.querySelector('input').value=saved.value; }
+        }
+        if (draft.profile && draft.device === selected && !$('run-profile').value) message('Profile không còn được cấp quyền. Hãy chọn lại.', true);
+        if (draft.scenario && !$('run-scenario').value) message('Kịch bản không còn khả dụng trên máy này. Chọn lại kịch bản.', true);
+        restore = false;
+      }
+      $('source-video').textContent = draft.video ? 'Video đã chọn: '+draft.video.title : '';
+      $('remove-source').hidden = !draft.video;
       formSignature = signature;
     }
     if (followClock && document.activeElement !== scheduleTime) setScheduleTime();
@@ -338,7 +375,7 @@ export function start() {
     event.preventDefault();
     void submit(event.submitter, async () => {
       const form = new FormData(event.target);
-      accountView(await api('/api/login', Object.fromEntries(form)));
+      await accountView(await api('/api/login', Object.fromEntries(form)));
       event.target.reset();
       message('');
       await refresh();
@@ -362,6 +399,7 @@ export function start() {
       await refresh();
     });
   });
+  $('remove-source').onclick = () => { delete draft.video; saveDraft(email,{video:null}); formSignature=''; renderDetail(); runIntent=null; };
   $('run-scenario').addEventListener('change', renderVariables);
   $('run-form').addEventListener('input', () => {
     runIntent = null;
@@ -379,7 +417,14 @@ export function start() {
         ]),
       );
       const scheduled = event.submitter?.id === 'schedule-create';
+      if (draft.video) {
+        if (!$('variables').querySelector('[data-variable="video_url"]')) throw Error('Kịch bản chưa cho phép biến video_url. Chọn lại kịch bản hoặc bỏ video.');
+        variables.video_url = draft.video.url;
+      }
+      const shared = pool && $('run-scenario').value === 'pool-'+pool.id;
       const payload = {
+        ...(shared && {poolId:pool.id,poolRevision:pool.revision}),
+        ...(draft.video && {videoRecordId:draft.video.id}),
         ...(scheduled && { scheduledAt: selectedTime() }),
         deviceId: selected,
         type: 'run',
@@ -390,8 +435,10 @@ export function start() {
       };
       // Preserve the key after a lost HTTP response so retry does not create a second run.
       if (runIntent && Boolean(runIntent.scheduledAt) !== scheduled) runIntent = null;
+      if ((draft.video || shared) && !confirm([devices.find(d=>d.id===selected)?.name,payload.profile,shared ? pool.name : payload.scenario,draft.video?.title,scheduled ? new Date(payload.scheduledAt).toLocaleString() : 'Chạy ngay'].filter(Boolean).join(' · '))) return;
       runIntent ||= { requestId: crypto.randomUUID(), ...payload };
       await api('/api/commands', runIntent);
+      clearDraft(email);
       runIntent = null;
       message(
         scheduled ? 'Đã lưu lịch chạy.' : 'Đã gửi lệnh chạy. Máy local sẽ xác nhận và cập nhật tiến độ.',
@@ -431,7 +478,7 @@ export function start() {
   });
   void api('/api/me')
     .then(async (value) => {
-      accountView(value);
+      await accountView(value);
       await refresh();
     })
     .catch(() => loginView());

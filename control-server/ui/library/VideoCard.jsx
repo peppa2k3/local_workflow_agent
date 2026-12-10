@@ -46,7 +46,7 @@ function RecordDetails({ video: v }) {
   );
 }
 
-export function VideoCard({ video: v, selected, onSelect, onTag, target, api, refresh }) {
+export function VideoCard({ video: v, selected, onSelect, onTag, onDispatch, target, api, refresh }) {
   const [busy, setBusy] = useState(false);
   const menu = useRef(null);
   async function perform(fn) {
@@ -105,7 +105,7 @@ export function VideoCard({ video: v, selected, onSelect, onTag, target, api, re
             {v.title || v.video_url}
           </a>
         </h3>
-        <div className="video-tags">
+        <button disabled={v.used} onClick={onDispatch}>Chọn video để giao việc →</button><div className="video-tags">
           {v.tags.map((tag) => (
             <button key={tag} onClick={() => onTag(tag)}>
               {tag}

@@ -14,6 +14,7 @@ export function RunScenarioForm() {
           </label>
         </div>
         <div id="variables"></div>
+        <p id="source-video" role="status"></p><button type="button" id="remove-source" hidden>Bỏ video đã chọn</button>
         <button id="run" className="primary" type="submit">
           Chạy trên thiết bị
         </button>
