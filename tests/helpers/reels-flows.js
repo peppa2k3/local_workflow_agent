@@ -123,3 +123,5 @@ module.exports = async function reelsFlows({ base, browserContext, tabs, job, co
     console.log('Reels ' + kind + ': verified description, single post, transient link and video receipt OK');
   }
 };
+
+module.exports.fixture = fixture;
