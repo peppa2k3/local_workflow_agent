@@ -1,6 +1,6 @@
 const { recordUploadResult } = require('./steps/upload');
 const { updateTabs } = require('./steps/tabs');
-const { decideNextAttempt, validObservation } = require('./attempt-policy');
+const { decideNextAttempt, validObservation, maySkip, isPublish } = require('./attempt-policy');
 
 function createBrowserResults({ endStep, persist, advance, fail, pauseStep, expire, activity }) {
   function stepFailed(s, body, allowContinue) {
@@ -12,7 +12,7 @@ function createBrowserResults({ endStep, persist, advance, fail, pauseStep, expi
       : `Step ${s.index + 1}: ${reason}`;
     Object.assign(record, { stage: body.stage || record.stage || null, error_type: body.errorType || 'action_failed', verification: unverified ? 'unverified' : 'failed',
       attempts: body.attempts ?? record.attempts ?? 1, dispatched: typeof body.dispatched === 'boolean' ? body.dispatched : null });
-    if (!unverified && allowContinue && s.currentStep?.action !== 'upload' && body.errorType === 'element_not_found' && body.dispatched === false && s.currentStep?.onError === 'continue') {
+    if (allowContinue && maySkip(s.currentStep, record)) {
       Object.assign(record, { continued: true });
       endStep(s, 'failed', message); persist(s);
       s.releaseMedia?.(); s.releaseMedia = null;
@@ -48,6 +48,8 @@ function createBrowserResults({ endStep, persist, advance, fail, pauseStep, expi
         else {
           record.reconciled = { attemptId: s.attempt.id, evidence: body.evidence || body.pageUrl };
           body.confirmed = true;
+          body.stage = s.currentStep.completion?.stage || (isPublish(s.currentStep) ? 'published' : 'completed');
+          delete record.error_type; delete record.dispatched;
         }
       }
       const mode = decideNextAttempt(s, body);
@@ -56,6 +58,7 @@ function createBrowserResults({ endStep, persist, advance, fail, pauseStep, expi
         s.attempt.error = body.error;
         s.pendingMode = mode;
         s.retryAt = Date.now() + (mode === 'execute' ? (s.currentStep.retry?.delayMs ?? 1000) : 0);
+        s.readySince = s.retryAt;
         persist(s);
         return;
       }
@@ -66,9 +69,20 @@ function createBrowserResults({ endStep, persist, advance, fail, pauseStep, expi
     const { action, completion } = s.currentStep;
     const risky = ['click', 'upload'].includes(action);
     const positiveRequired = action === 'upload' || Boolean(completion?.stage);
-    const confirmed = reconciled || body.confirmed === true && (action !== 'upload' || selectedFile) && (!risky ||
+    const expectedStage = isPublish(s.currentStep) ? 'published' : completion?.stage;
+    const confirmed = reconciled || body.confirmed === true && (!expectedStage || body.stage === expectedStage) && (action !== 'upload' || selectedFile) && (!risky ||
       (Boolean(completion?.locator || completion?.selector) &&
         (!positiveRequired || !completion.state || ['visible', 'enabled'].includes(completion.state))));
+    if (s.currentStep.completion?.reelLink && confirmed) {
+      let post, origin;
+      try { origin = new URL(s.attempt.url).origin; post = new URL(body.publicationUrl); } catch {}
+      if (!post || !s.attempt.prepared || post.origin !== origin ||
+          body.tabId !== s.attempt.tabId || !/^\/reel\/\d+\/?$/.test(post.pathname)) {
+        return stepFailed(s, { ...body, status: 'unverified', dispatched: true,
+          errorType: 'missing_post_link', error: 'Thiếu liên kết bài đăng mới trên đúng trang.' }, false);
+      }
+      s.steps[s.index].publicationUrl = post.origin + post.pathname;
+    }
     Object.assign(s.steps[s.index], { stage: body.stage || null, verification: confirmed ? 'confirmed' : 'not_verified' });
     if (action === 'upload' && confirmed) s.steps[s.index].website_confirmed = true;
     s.lastStepMs = Date.now() - s.stepStartedAt;
@@ -76,7 +90,7 @@ function createBrowserResults({ endStep, persist, advance, fail, pauseStep, expi
     try {
       recordUploadResult(s, body, confirmed, activity);
       if (s.currentUrl) s.steps[s.index].result_url = s.currentUrl;
-      if (risky && !confirmed) return stepFailed(s, {
+      if ((risky || expectedStage || s.currentStep.verifyText) && !confirmed) return stepFailed(s, {
         ...body, status: 'unverified', errorType: 'completion_unverified', dispatched: true,
         error: action === 'upload' ? 'Cần tín hiệu từ trang xác nhận upload sau khi chọn file' : 'Cần điều kiện hoàn tất xác nhận kết quả click'
       }, false);

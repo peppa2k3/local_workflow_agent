@@ -71,16 +71,25 @@ function createActivityStore(directory) {
     const file = path.join(runsDir, id + '.inputs.json');
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
   }
+  // Only the agent writes run files. Keep small keys in memory, never replay
+  // inputs, file details or the full history. Rebuild during restart recovery.
+  const history = new Map();
+  function indexRun({ runId, profile, startedAt }) {
+    history.set(runId, { runId, profile, startedAt });
+  }
   function saveRun(run) {
     atomicJson(path.join(runsDir, run.runId + '.json'), run);
-    // Run documents live in their own durable files; sync them without bloating catalog.json.
+    indexRun(run);
   }
   function listRuns(profile, limit = 50) {
-    return fs.readdirSync(runsDir).filter(file => uuidPattern.test(file.slice(0, -5)) && file.endsWith('.json'))
-      .map(file => readRun(file.slice(0, -5))).filter(run => !profile || run.profile === profile)
-      .sort((a, b) => b.startedAt - a.startedAt).slice(0, limit);
+    return [...history.values()].filter(run => !profile || run.profile === profile)
+      .sort((a, b) => b.startedAt - a.startedAt).slice(0, limit)
+      .map(run => readRun(run.runId)).filter(Boolean);
   }
-  for (const run of listRuns(null, Infinity)) {
+  for (const file of fs.readdirSync(runsDir)) {
+    if (!file.endsWith('.json') || !uuidPattern.test(file.slice(0, -5))) continue;
+    const run = readRun(file.slice(0, -5));
+    indexRun(run);
     if (run.state !== 'running') continue;
     run.running = false; run.waiting = false; run.state = 'interrupted'; run.endedAt = Date.now();
     run.paused = false; run.confirmation = null;
@@ -176,7 +185,7 @@ function createActivityStore(directory) {
       throw error;
     }
   }
-  function recordUpload(step, file, { runId, index, actualUrl = '', stage, confirmed }) {
+  function recordUpload(step, file, { runId, index, actualUrl = '', stage, confirmed, postUrl = '' }) {
     const now = new Date().toISOString(), url = step.pageUrl || actualUrl;
     const target = url ? canonicalUrl(url) : '';
     const platform = step.platform?.trim() || (/(^|\.)facebook\.com$/i.test(target ? new URL(target).hostname : '') ? 'Facebook' : target ? new URL(target).hostname : 'Unknown');
@@ -196,11 +205,11 @@ function createActivityStore(directory) {
     const stages = ['file_selected', 'uploaded', 'processed', 'published'];
     if (previous && stages.indexOf(previous.state) >= stages.indexOf(state)) return structuredClone(previous);
     if (page && state === 'published') {
-      publicationId = uuid5(URL_NAMESPACE, pythonArray([file.asset_id, page._id, '', '']));
+      publicationId = uuid5(URL_NAMESPACE, pythonArray([file.asset_id, page._id, '', postUrl]));
       if (data.publications[publicationId] && !data.publications[publicationId].confirmed_at) {
         put('publications', { ...data.publications[publicationId], confirmed_at: now });
       } else if (!data.publications[publicationId]) put('publications', { _id: publicationId, asset_id: file.asset_id,
-        page_id: page._id, confirmed_at: now, published_at: null, post_url: '', desc: step.publicationDesc || '', created_at: now });
+        page_id: page._id, confirmed_at: now, published_at: null, post_url: postUrl, desc: step.publicationDesc || '', created_at: now });
     }
     const event = { ...previous, _id: eventId, run_id: runId, step_index: index,
       file_path: step.filePath || file.filePath || '', file_name: path.basename(step.filePath || file.filePath || ''),

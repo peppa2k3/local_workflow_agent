@@ -507,6 +507,7 @@ const { createScenarioStore } = require('../local-workflow-agent/src/workflow/sc
     await dashboard.waitForFunction(() => !document.getElementById('runBtn').disabled);
     const screenshotDir = path.join(__dirname, '../test-results'); fs.mkdirSync(screenshotDir, { recursive: true });
     await dashboard.screenshot({ path: path.join(screenshotDir, 'dashboard.png'), fullPage: true });
+    await require('./helpers/reels-flows')({ base, browserContext, tabs, job, context, temp, uploadFile, execute });
     console.log('Native/text dates, times, CDP upload, debugger reuse, dashboard variables, dropdown run, clone and picker busy state: OK');
   } finally {
     if (browser) await browser.close();

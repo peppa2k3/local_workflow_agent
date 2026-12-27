@@ -2,6 +2,8 @@
 
 Dự án chạy kịch bản theo từng Chrome profile trên Windows. Máy local thực thi các bước và lưu file video. Control Server trên VPS nhận metadata, quản lý hàng đợi và trả lệnh khi local kết nối ra ngoài qua HTTPS. Dashboard local dùng cổng loopback 34719.
 
+**Bản 5.0.0** cập nhật quy trình xử lý lỗi. Bước bắt buộc gặp lỗi sẽ dừng khi hết thời gian xác nhận. Xem [hướng dẫn nâng cấp, hai mẫu Reels và cách đối soát](local-workflow-agent/docs/SCENARIOS.md#chạy-hai-mẫu-reels-trên-v5) trước khi chạy với tài khoản thật.
+
 | Bạn muốn làm gì? | Mở tài liệu |
 | --- | --- |
 | Cài agent, nạp extension và chạy kịch bản đầu tiên | [Hướng dẫn local](guides-local.md) |

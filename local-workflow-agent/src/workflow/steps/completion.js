@@ -4,6 +4,18 @@ function validateCompletion(step, warnings) {
   if (step.completion !== undefined) {
     if (!step.completion || typeof step.completion !== 'object' || Array.isArray(step.completion)) throw new Error('completion must be an object');
     const completion = step.completion;
+    for (const key of ['allowPreview', 'replacement', 'reelLink']) {
+      if (completion[key] !== undefined && typeof completion[key] !== 'boolean') throw Error('completion.' + key + ' phải là boolean');
+    }
+    if (completion.mediaScope !== undefined && (step.action !== 'upload' || completion.mediaScope !== 'dialog' ||
+        completion.state !== 'enabled' || completion.stage === 'published')) throw Error('mediaScope cần nút sẵn sàng trong hộp thoại upload');
+    if (completion.allowPreview && (completion.mediaScope !== 'dialog' || completion.stage)) throw Error('Preview không xác nhận giai đoạn đăng hoặc xử lý');
+    if (completion.replacement && (step.action !== 'click' || completion.stage || completion.state !== 'enabled'))
+      throw Error('replacement chỉ dùng khi chuyển bước có nút enabled');
+    if (completion.reelLink && (step.action !== 'click' || !step.bindMedia || completion.stage !== 'published' ||
+        !(completion.selector || completion.locator) || (completion.locatorType && completion.locatorType !== 'css') ||
+        completion.state !== 'visible' || step.reconcile))
+      throw Error('reelLink cần click đăng trong đúng bản nháp và selector liên kết kết quả');
     for (const key of ['mediaSelector', 'rejectSelector', 'publishSelector']) {
       if (completion[key] === undefined) continue;
       if (step.action !== 'upload' || typeof completion[key] !== 'string' || !completion[key].trim() || !(completion.locator || completion.selector)) {

@@ -108,7 +108,8 @@ function CommandCard({ command, onDecision, onStop, onRerun }) {
           </ol>
         )}
       </details>
-      {type === 'run' && ['succeeded', 'failed', 'cancelled', 'rejected', 'expired', 'interrupted'].includes(state) && (
+      {result?.receipt?.publicationUrl && <p className="history-result">Bài đăng · {result.receipt.publicationUrl}</p>}
+      {type === 'run' && !result?.needsReview && result?.receipt?.kind !== 'published' && ['succeeded', 'failed', 'cancelled', 'rejected', 'expired', 'interrupted'].includes(state) && (
         <button onClick={e => onRerun(e.currentTarget, command)}>Chạy lại từ đầu</button>
       )}
       {type === 'run' && ['queued', 'dispatched', 'running', 'unknown'].includes(state) && (

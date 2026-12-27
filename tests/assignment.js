@@ -173,10 +173,15 @@ const c = require('../control-server/shared/remote-protocol');
       assert.equal(db.get('command',lost.id).state,'unknown');
       assert.equal(db.get('video',other).used,false);
       exchange([{id:lost.id,seq:1,result:{state:'succeeded'}}]);
+      assert.equal(db.get('video',other).used,false, 'a bare success is not evidence');
+      assert.equal(db.get('command',lost.id).state,'unknown');
+      const outcome = {state:'succeeded', total:2, index:2, receipt:{runId:lost.id,total:2,kind:'local'},
+        steps:[{action:'downloadVideo',state:'succeeded'},{action:'openFolder',state:'succeeded'}]};
+      exchange([{id:lost.id,seq:2,result:outcome}]);
       assert.equal(db.get('video',other).used_job,lost.id);
       assert.deepEqual(db.get('video',other).job_ids,[lost.id]);
       require('../control-server/src/video-library').editRecord(db,owner,{record_id:other,used:false},false);
-      exchange([{id:lost.id,seq:2,result:{state:'succeeded'}}]);
+      exchange([{id:lost.id,seq:3,result:outcome}]);
       assert.equal(db.get('video',other).used,false);
     } finally { db.close(); }
     console.log('Automatic assignments: scanner → library → engine, priority, concurrency, pause, receipts, failure and durable retries passed');

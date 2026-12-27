@@ -12,16 +12,23 @@ function createAttemptJournal(filename) {
     CREATE TABLE IF NOT EXISTS attempts (
       runId TEXT, stepId INTEGER, attemptId TEXT, state TEXT NOT NULL, detail TEXT NOT NULL,
       PRIMARY KEY(runId, stepId, attemptId));
+    CREATE TABLE IF NOT EXISTS api_requests (
+      keyHash TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, runId TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS recovery (profile TEXT PRIMARY KEY, snapshot TEXT NOT NULL);`);
   const write = db.prepare(`INSERT INTO attempts VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(runId,stepId,attemptId) DO UPDATE SET state=excluded.state,detail=excluded.detail`);
   const checkpoint = db.prepare('INSERT OR REPLACE INTO recovery VALUES (?,?)');
   const clear = db.prepare('DELETE FROM recovery WHERE profile=?');
-  function save(s) {
+  const lookup = db.prepare('SELECT fingerprint, runId FROM api_requests WHERE keyHash=?');
+  const reserve = db.prepare('INSERT INTO api_requests(keyHash,fingerprint,runId) VALUES (?,?,?)');
+  function save(s, request) {
     const record = s.steps?.[s.index];
     const attempt = s.attempt;
     db.exec('BEGIN IMMEDIATE');
     try {
+      // Reserve before the first side effect. A crash before history is written
+      // leaves a tombstone (HTTP 410) rather than permission to execute twice.
+      if (request) reserve.run(request.keyHash, request.fingerprint, s.executionId);
       if (record && attempt) {
         const state = record.state === 'running' ? attempt.state : record.state;
         const step = s.currentStep || s.workflow.steps[s.index];
@@ -40,7 +47,7 @@ function createAttemptJournal(filename) {
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
-  return { save, recover: () => db.prepare('SELECT snapshot FROM recovery').all().map(row => JSON.parse(row.snapshot)), close: () => db.close() };
+  return { save, findRequest: keyHash => lookup.get(keyHash), recover: () => db.prepare('SELECT snapshot FROM recovery').all().map(row => JSON.parse(row.snapshot)), close: () => db.close() };
 }
 
 module.exports = { createAttemptJournal };

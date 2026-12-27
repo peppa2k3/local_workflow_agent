@@ -137,7 +137,7 @@ test('a legacy ok response without confirmed click pauses the run', () => {
 test('retry issues a fresh dispatch and a stale prompt cannot advance it', async () => {
   const { wf, s } = harness([click(), click()]);
   const first = wf.next(s, 1);
-  wf.result(s, { runId: first.runId, id: 0, token: first.step.token, ok: false, error: 'fixture' });
+  wf.result(s, { runId: first.runId, id: 0, token: first.step.token, ok: false, dispatched: false, error: 'fixture' });
   const { id, executionId } = s.confirmation;
   wf.resolveConfirmation(s.profile, executionId, id, 'retry');
   assert.throws(() => wf.resolveConfirmation(s.profile, executionId, id, true));
@@ -148,13 +148,14 @@ test('retry issues a fresh dispatch and a stale prompt cannot advance it', async
   wf.result(s, { runId: first.runId, id: 0, token: first.step.token, ok: true });
   assert.equal(s.inFlight, true);
   wf.result(s, { runId: second.runId, id: 0, token: second.step.token, ok: false, error: 'again' });
-  wf.resolveConfirmation(s.profile, executionId, s.confirmation.id, true, 'remote');
+  assert.throws(() => wf.resolveConfirmation(s.profile, executionId, s.confirmation.id, true, 'remote'));
+  wf.resolveConfirmation(s.profile, executionId, s.confirmation.id, false, 'remote');
   await tick();
-  assert.equal(s.index, 1);
-  assert.deepEqual(s.steps[0].decisions.map(d => d.proceed), ['retry', true]);
+  assert.equal(s.index, 0);
+  assert.deepEqual(s.steps[0].decisions.map(d => d.proceed), ['retry', false]);
 });
 
-test('automatic continuation after 30 seconds preserves the unverified outcome', async t => {
+test('timeout stops after 30 seconds and preserves the unverified outcome', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const { wf, s } = harness([click(), click()]);
   const job = wf.next(s, 1);
@@ -163,7 +164,9 @@ test('automatic continuation after 30 seconds preserves the unverified outcome',
   assert.equal(wf.next(s, 1).step, null);
   t.mock.timers.tick(1);
   await tick();
-  assert.equal(wf.next(s, 1).step.id, 1);
+  assert.equal(wf.next(s, 1).step, null);
+  assert.equal(s.running, false);
+  assert.equal(s.outcome, 'failed');
   assert.equal(s.steps[0].state, 'unverified');
   assert.equal(s.steps[0].decisions[0].source, 'timeout');
 });
@@ -314,4 +317,81 @@ test('only a positive safe-retry observation on the bound draft authorizes anoth
     assert.equal(retry.retry.attempts, 0);
   } finally { a.close(); }
 });
+test('publish preflight rejects incomplete or skippable prerequisites before dispatch', () => {
+  const publish = click({ locator: 'Đăng', sideEffect: 'publish', completion: { selector: '#posted', stage: 'published' } });
+  assert.throws(() => harness([click(), publish]), /điều kiện xác nhận/);
+  assert.throws(() => harness([click({ locator: 'Đăng', completion: { selector: '#posted' } })]), /stage=published/);
+  assert.throws(() => harness([click({ completion: { selector: '#ok' }, onError: 'continue' }), publish]), /bỏ qua/);
+  assert.throws(() => harness([publish, click(), publish]), /điều kiện xác nhận/);
+});
+
+test('a missing extension between two steps triggers reconnect then stops at the bounded deadline', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 });
+  let launches = 0;
+  const wf = createWorkflows({ scenarios: store, defaultProfile: 'Default', profiles: () => [{ directory: 'Default' }],
+    openProfile: async () => { launches++; } });
+  const s = wf.connect({ profile: 'Default', clientId: 'bridge' });
+  wf.start('Default', { steps: [click({ completion: { selector: '#next' } }), click()] });
+  const first = wf.next(s, 1);
+  wf.result(s, { ok: true, confirmed: true, token: first.step.token, id: 0, runId: first.runId });
+  assert.equal(s.index, 1);
+  t.mock.timers.tick(10001); wf.expire(); wf.expire();
+  assert.equal(launches, 1);
+  t.mock.timers.tick(60000); wf.expire();
+  assert.equal(s.outcome, 'failed');
+  assert.match(s.error, /60 giây/);
+});
+
+test('remote grace period cannot advance a failed step or authorize a second publish', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 });
+  const { wf, s } = harness([click({ sideEffect: 'publish', completion: { stage: 'published', selector: '#post' } })]);
+  s.remote = true;
+  const { runId, step } = wf.next(s, 2, 'worker');
+  wf.prepareAttempt(s, { runId, id: 0, attemptId: step.token, tabId: 1, url: 'https://example.test/' });
+  wf.result(s, { ok: false, status: 'unverified', dispatched: true, id: 0, runId, token: step.token, attemptId: step.token });
+  assert.equal(s.confirmation.recoveryMode, 'stop');
+  for (const choice of [true, 'retry']) assert.throws(() => wf.resolveConfirmation(s.profile, s.executionId, s.confirmation.id, choice, 'remote'));
+  t.mock.timers.tick(33999);
+  assert.equal(s.running, true);
+  t.mock.timers.tick(1); await tick();
+  assert.equal(s.outcome, 'failed');
+  assert.equal(s.steps[0].attempts, 1);
+  assert.equal(s.steps[0].state, 'unverified');
+});
+
+test('a late proof is tied to the original tab and token, and review never executes publish again', async () => {
+  const publish = click({ locator: 'Đăng', sideEffect: 'publish', bindMedia: true, retry: { attempts: 2 },
+    completion: { stage: 'published', selector: 'a', state: 'visible', reelLink: true } });
+  const { wf, s } = harness([publish]);
+  const pageUrl = s.currentUrl = 'https://example.test/editor';
+  s.tabId = 7;
+  const next = () => wf.next(s, 2, 'worker', 5).step;
+  const reply = (step, body) => wf.result(s, { id: 0, runId: s.runId, token: step.token, attemptId: step.token, tabId: 7, pageUrl, ...body });
+  const first = next();
+  wf.prepareAttempt(s, { runId: s.runId, id: 0, attemptId: first.token, url: pageUrl, tabId: 7 });
+  reply(first, { ok: false, status: 'unverified', dispatched: true, errorType: 'completion_timeout' });
+  const check = next();
+  assert.equal(check.mode, 'inspect');
+  const url = 'https://example.test/reel/42';
+  const proof = { ok: true, observation: 'satisfied', publicationUrl: url, evidence: url };
+  reply(check, { ...proof, tabId: 8 });
+  assert.equal(s.confirmation.recoveryMode, 'inspect');
+  wf.resolveConfirmation(s.profile, s.executionId, s.confirmation.id, 'retry');
+  await tick();
+  const review = next();
+  assert.equal(review.mode, 'inspect');
+  assert.equal(review.proofToken, first.token);
+  reply(review, proof);
+  assert.equal(s.outcome, 'succeeded');
+  assert.equal(s.steps[0].publicationUrl, url);
+  assert.equal(s.steps[0].attempts, 1);
+});
+
+test('old bridge must not execute steps that require text verification', () => {
+  const { wf, s } = harness([{ action: 'type', selector: 'textarea', verifyText: true, text: 'ok' }]);
+  assert.equal(wf.next(s, 2, 'worker').step, null);
+  assert.equal(s.outcome, 'failed');
+  assert.match(s.error, /extension 5/);
+});
+
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));

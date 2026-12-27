@@ -58,7 +58,7 @@ const stepStates = { unverified: 'Chưa xác minh', pending: 'Chưa chạy', run
 function stepSummary(step) {
   const upload = step.upload;
   const decisions = (step.decisions || []).filter(d => d.kind === 'stepError').map(d => {
-    const choice = d.proceed === 'retry' ? 'Thử lại' : d.proceed ? 'Sang bước kế tiếp' : 'Dừng';
+    const choice = d.proceed === 'retry' ? (d.recoveryMode === 'inspect' ? 'Đối soát' : 'Thử lại') : d.proceed ? 'Sang bước kế tiếp' : 'Dừng';
     return '\n' + d.message + ' · ' + choice + ' (' + d.source + ')';
   });
   return `${step.number}. ${step.label} · ${stepStates[step.state] || step.state}${step.reused ? ' · Đã tải trước đó, dùng file đã lưu' : ''}${step.file_path ? ' · ' + step.file_path : ''}${step.result?.parts ? '\n' + step.result.parts.map(p => p.path + ' · ' + p.durationSeconds.toFixed(2) + ' s').join('\n') : ''}${upload ? ' · Upload: ' + (upload.page_url || 'chưa rõ page') + ' · ' + (upload.state || '') : ''}${step.attempts ? ' · Số lần thử: ' + step.attempts : ''}${step.warnings?.length ? ' · ' + step.warnings.join(' · ') : ''}${step.error ? ' · ' + step.error : ''}${decisions.join('')}`;
@@ -71,8 +71,12 @@ $('historyBtn').onclick = () => handle(async () => {
     const details = document.createElement('details'), summary = document.createElement('summary'), body = document.createElement('div');
     summary.textContent = `${run.scenario || 'Kịch bản'} · ${run.state} · ${new Date(run.startedAt).toLocaleString('vi-VN')} · ${run.total} bước${run.stoppedAtStep ? ' · Dừng tại bước ' + run.stoppedAtStep : ''} · ${run.runId}`;
     body.style.whiteSpace = 'pre-wrap'; body.textContent = (run.steps || []).map(stepSummary).join('\n') + (run.error ? '\n' + run.error : '');
+    for (const step of run.steps || []) {
+      if (step.publicationUrl) body.textContent += '\nBài đăng · ' + step.publicationUrl;
+    }
     details.append(summary, body);
-    if (!run.running && (run.canReplay || run.scenario)) {
+    if (run.needsReview) body.textContent += '\nKiểm tra kết quả trên trang trước khi tạo lượt mới để tránh đăng trùng.';
+    if (!run.running && !run.needsReview && (run.canReplay || run.scenario)) {
       const button = document.createElement('button');
       button.textContent = 'Chạy lại từ đầu';
       button.onclick = () => handle(async () => {

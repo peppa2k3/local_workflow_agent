@@ -9,7 +9,15 @@
   let cancelled = false;
   // True once an input that may have a side effect has been sent to the page; lets the worker decide if a retry is safe.
   let dispatched = false;
-  let pendingClick;
+  let pendingClick, clickWatch, mediaSession;
+  function requireMedia(step, element) {
+    if (!step.bindMedia) return;
+    if (!step.flowId || mediaSession?.flowId !== step.flowId ||
+        !mediaSession.dialog.isConnected || activeDialog() !== mediaSession.dialog ||
+        !mediaSession.dialog.contains(element)) {
+      throw Object.assign(new Error('Đã đổi bản nháp hoặc hộp thoại. Kiểm tra lại trước khi thao tác.'), { type: 'draft_changed' });
+    }
+  }
   let actionAbort = new AbortController();
   const checkCancelled = () => { if (cancelled) throw new Error('Stopped'); };
   let lastMutation = Date.now();
@@ -204,6 +212,7 @@
   }
 
   function sameClickTarget({ step, element }) {
+    try { requireMedia(step, element); } catch { return false; }
     const found = matches(step);
     return (step.index === undefined ? (found.length === 1 && found[0]) : found[step.index]) === element;
   }
@@ -212,6 +221,7 @@
     let scrolled;
     while (Date.now() < deadline) {
       const element = await find(step, false, false, false, deadline);
+      requireMedia(step, element);
       if (scrolled !== element) {
         element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         scrolled = element;
@@ -241,6 +251,7 @@
         event.stopImmediatePropagation();
       } else if (type === 'click') {
         pending.clicked = true;
+        if (pending.step.action === 'click' && pending.step.completion) startClickWatch(pending);
       }
     }, true);
   }
@@ -322,6 +333,7 @@
   }
   async function typeText(step) {
     let target = await find(step, false, false, true);
+    requireMedia(step, target);
     const targetName = nameOf(target), originalDialog = activeDialog();
     const previousFocus = document.activeElement;
     let element = editableFor(target);
@@ -350,9 +362,25 @@
         if (replacement) { target = replacement; element = editableFor(target); }
       }
       if (element?.isConnected && visible(element) && positionCaret(element, step.clear !== false)) {
+        requireMedia(step, element);
+        const read = () => (isTextInput(element) ? element.value : element.innerText).replace(/\r\n/g, '\n').normalize('NFC');
+        const expected = ((step.clear === false ? read() : '') + String(step.text ?? '')).replace(/\r\n/g, '\n').normalize('NFC');
         dispatched = true;
         const response = await send({ type: 'input', kind: 'text', text: String(step.text ?? ''), clear: step.clear !== false });
         if (!response?.ok) throw new Error(response?.error || 'Typing failed');
+        if (step.verifyText) {
+          // Controlled editors may revert a value after the browser accepts Input.insertText.
+          let stable = 0;
+          for (let i = 0; i < 12; i++) {
+            await sleep(100);
+            checkCancelled();
+            if (!element.isConnected || !visible(element)) break;
+            requireMedia(step, element);
+            stable = read() === expected ? stable + 1 : 0;
+            if (stable >= 3) return;
+          }
+          throw Object.assign(new Error('Ô mô tả không giữ đúng nội dung đã nhập.'), { type: 'text_mismatch' });
+        }
         return;
       }
       await sleep(100);
@@ -483,7 +511,12 @@
       return false;
     });
     const previous = new Set(media());
-    const previousSignals = new Set(matches(condition));
+    const scoped = condition.mediaScope === 'dialog';
+    const videos = () => [...document.querySelectorAll('video')].filter(el => visible(el) &&
+      (el.currentSrc || el.src).startsWith('blob:') && el.readyState >= 1);
+    const priorSources = new Set([...document.querySelectorAll('video')].map(el => el.currentSrc || el.src));
+    if (scoped) mediaSession = null;
+    const previousSignals = new Set(matches(condition).filter(el => !scoped || receivesPointer(el)));
     for (const selector of [condition.rejectSelector, condition.publishSelector]) {
       if (selector) document.querySelector(selector);
     }
@@ -491,13 +524,25 @@
       const rows = media();
       if ([...previous].some(row => !rows.includes(row))) return {};
       const fresh = rows.filter(row => !previous.has(row));
-      if (fresh.length !== 1) return {};
-      const row = fresh[0];
+      let row = fresh[0];
+      let scope = row;
+      if (scoped) {
+        const dialog = activeDialog();
+        if (!dialog || fresh.length > 1) return {};
+        // A preview is only a readiness signal, never proof of publication.
+        if (!row && condition.allowPreview && !dialog.querySelector(mediaSelector)) {
+          const previews = videos().filter(el => dialog.contains(el) && !priorSources.has(el.currentSrc || el.src));
+          if (previews.length === 1) row = previews[0];
+        }
+        if (!row || !dialog.contains(row) || !visible(row) ||
+            dialog.querySelectorAll(mediaSelector).length > 1) return {};
+        scope = dialog;
+      } else if (fresh.length !== 1) return {};
       if (condition.rejectSelector) {
-        const rejected = [row, ...row.querySelectorAll(condition.rejectSelector)].find(el => el.matches(condition.rejectSelector) && visible(el));
+        const rejected = [scope, ...scope.querySelectorAll(condition.rejectSelector)].find(el => el.matches(condition.rejectSelector) && visible(el));
         if (rejected) return { rejected: true, reason: rejected.textContent.trim() || name };
       }
-      const signals = matches(condition).filter(el => row.contains(el) && !previousSignals.has(el) &&
+      const signals = matches(condition).filter(el => scope.contains(el) && !previousSignals.has(el) &&
         !el.matches('img,video,picture,canvas,progress,input[type=file]'));
       const success = condition.index === undefined ? signals.length === 1 && signals[0] : signals[condition.index];
       if (!success || (condition.state === 'enabled' && !receivesPointer(success))) return { identified: true, reason: 'chờ trạng thái thành công của media' };
@@ -505,6 +550,7 @@
         const buttons = [...document.querySelectorAll(condition.publishSelector)].filter(visible);
         if (buttons.length !== 1 || !receivesPointer(buttons[0])) return { identified: true, reason: 'chờ nút đăng khả dụng' };
       }
+      if (scoped) mediaSession = { flowId: step.flowId, dialog: scope };
       return { satisfied: true };
     } };
   }
@@ -524,7 +570,47 @@
     observe();
     watch.observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
   }
+  // Start on the trusted click, before the SPA can replace nodes or remove a toast.
+  // Record a fresh link, not the mere disappearance of the editor.
+  function startClickWatch({ step, element }) {
+    clickWatch?.dispose();
+    const condition = step.completion;
+    const reelId = a => /^\/reel\/(\d+)\/?$/.exec(a.pathname)?.[1];
+    const oldLinks = condition.reelLink && new Set([...document.querySelectorAll('a[href*="/reel/"]')].map(reelId));
+    const watch = { token: step.token, flowId: step.flowId, result: null };
+    let armed = !conditionStatus(condition).satisfied;
+    function observe() {
+      try {
+        if (condition.reelLink) {
+          const links = matches(condition).filter(a => {
+            if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin ||
+                !reelId(a) || oldLinks.has(reelId(a))) return false;
+            const status = normalize(a.closest('[role="status"],[role="alert"]')?.innerText);
+            return /^(?:(?:thước phim|reel)(?: của bạn)? đã được đăng|đã đăng (?:thước phim|reel)|(?:your )?reel (?:has been )?published)(?:[.!…\s]|$)/iu.test(status);
+          });
+          if (links.length !== 1) return;
+          watch.result = { satisfied: true, publicationUrl: links[0].origin + links[0].pathname };
+        } else {
+          const status = conditionStatus(condition);
+          if (!status.satisfied) { armed = true; return; }
+          if (!armed && !(condition.replacement && !element.isConnected)) return;
+          if (condition.state === 'hidden') return;
+          watch.result = { ...status, observed: true };
+        }
+        watch.dispose();
+      } catch { watch.dispose(); }
+    }
+    const observer = new MutationObserver(observe);
+    // A late status can arrive during the operator's read-only review window.
+    watch.reel = Boolean(condition.reelLink);
+    const timeout = setTimeout(() => watch.dispose(), (condition.timeoutMs || step.navigationTimeoutMs || 30000) + (watch.reel ? 35000 : 2000));
+    watch.dispose = () => { observer.disconnect(); clearTimeout(timeout); };
+    clickWatch = watch;
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+  }
   function conditionStatus(condition, token) {
+    if (token && clickWatch?.token === token && clickWatch.result) return clickWatch.result;
+    if (condition.reelLink) return { satisfied: false, matched: 0, reason: 'chờ liên kết thước phim mới' };
     if (condition.state === 'appearedThenHidden') return { satisfied: progressWatch?.token === token && progressWatch?.finished === true };
     const elements = matches(condition);
     if (condition.state === 'hidden') {
@@ -542,6 +628,7 @@
     if (message.type === 'cancelPicker') { cancelPicker?.(); respond({ ok: true }); return; }
     if (message.type === 'endWatch') {
       if (mediaCheck?.token === message.token) mediaCheck = null;
+      if (clickWatch?.token === message.token && (!clickWatch.reel || !message.review)) clickWatch.dispose();
       if (progressWatch?.token === message.token) { progressWatch.observer.disconnect(); progressWatch = null; }
       respond({ ok: true }); return;
     }
@@ -550,7 +637,11 @@
       let observation = 'unknown', evidence;
       try {
         if (location.origin === new URL(step.originUrl).origin) {
-          if (step.sideEffect === 'menu') {
+          if (step.completion?.reelLink) {
+            if (clickWatch?.flowId === step.flowId && clickWatch?.token === step.proofToken && clickWatch.result?.publicationUrl) {
+              observation = 'satisfied'; evidence = clickWatch.result.publicationUrl;
+            }
+          } else if (step.sideEffect === 'menu') {
             const status = conditionStatus(step.completion);
             if (status.satisfied) observation = 'satisfied';
             else {
@@ -592,7 +683,7 @@
       respond({ ok: true }); return;
     }
     if (message.type === 'ready') {
-      respond({ ok: true, readyState: document.readyState, href: location.href, quietForMs: Date.now() - lastMutation });
+      respond({ ok: true, bridgeVersion: 5, readyState: document.readyState, href: location.href, quietForMs: Date.now() - lastMutation });
       return;
     }
     if (message.type === 'validateClick' || message.type === 'finishClick') {
@@ -603,6 +694,10 @@
         return;
       }
       const point = pending?.clickId === message.clickId && !cancelled && sameClickTarget(pending) && pointerPoint(pending.element);
+      if (point && pending.step.bindMedia) {
+        try { requireMedia(pending.step, pending.element); }
+        catch (error) { respond({ ok: false, error: error.message, errorType: error.type, dispatched: false }); return; }
+      }
       if (point && pending.step.sideEffect === 'menu' &&
           (conditionStatus(pending.step.completion).matched !== 0 || pending.element.getAttribute('aria-expanded') !== 'false')) {
         respond({ ok: false, error: 'Menu đã mở hoặc thiếu tín hiệu cho phép mở', errorType: 'menu_state_changed', dispatched: false });
@@ -627,7 +722,7 @@
     (async () => {
       if (message.type === 'clickPoint') return { ok: true, ...await clickPoint(message.step) };
       await execute(message.step, message.runId);
-      return { ok: true };
+      return { ok: true, textVerified: message.step.action === 'type' && message.step.verifyText === true };
     })().catch(error => ({ ok: false, error: String(error.message || error), errorType: error.type, dispatched }))
       .then(respond).finally(() => { busy = false; currentRunId = null; currentToken = undefined; });
     return true;

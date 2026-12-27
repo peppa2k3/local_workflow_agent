@@ -35,7 +35,7 @@
     const update = () => {
       const seconds = Math.ceil((issue.run.confirmation.expiresAt - Date.now()) / 1000);
       if (seconds <= 0) return close();
-      detail.textContent = `${issue.text}\n\nTự tiếp tục sau ${seconds} giây.${errorText}`;
+      detail.textContent = `${issue.text}\n\n${issue.run.confirmation.kind === 'stepError' ? 'Tự dừng' : 'Tự tiếp tục'} sau ${seconds} giây.${errorText}`;
     };
     detail.textContent = issue.text;
     if (download) {
@@ -43,7 +43,10 @@
       if (current !== issue) return;
       countdown = setInterval(update, 250);
     }
-    const choices = issue.run?.confirmation.kind === 'stepError' ? [['Sang bước kế tiếp', true], ['Thử lại bước', 'retry'], ['Dừng lượt chạy', false]] : download ? [['Yes', true], ['No', false]] : issue.run ? [['Dừng tác vụ', false], ['Xác nhận tiếp tục', true]] : [['Đã hiểu', null]];
+    const choices = issue.run?.confirmation.kind === 'stepError' ? [
+      ...(issue.run.confirmation.recoveryMode === 'stop' ? [] : [[issue.run.confirmation.recoveryMode === 'inspect' ? 'Kiểm tra lại kết quả' : 'Thử lại bước', 'retry']]),
+      ['Dừng lượt chạy', false]
+    ] : download ? [['Yes', true], ['No', false]] : issue.run ? [['Dừng tác vụ', false], ['Xác nhận tiếp tục', true]] : [['Đã hiểu', null]];
     for (const [label, proceed] of choices) {
       const button = document.createElement('button'); button.className = download ? (proceed ? 'btn success' : 'btn danger')
         : issue.run ? (proceed ? 'btn success' : 'btn danger') : 'btn primary';

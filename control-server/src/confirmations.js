@@ -7,6 +7,7 @@ function reconcilePrompts(incoming, meta, previousPrompts) {
     if (!c.object(p) || typeof p.message !== 'string' || p.message.length > 2048) c.fail('Invalid confirmation');
     const prompt = { id: c.uuid(p.id), runId: c.uuid(p.runId), message: p.message,
       kind: ['dashboard', 'stepError'].includes(p.kind) ? p.kind : 'workflow' };
+    if (prompt.kind === 'stepError' && ['stop', 'retry', 'inspect'].includes(p.recoveryMode)) prompt.recoveryMode = p.recoveryMode;
     if (p.expiresAt !== undefined) {
       if (!Number.isSafeInteger(p.expiresAt)) c.fail('Invalid confirmation deadline');
       prompt.expiresAt = p.expiresAt;

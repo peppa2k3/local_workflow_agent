@@ -114,6 +114,9 @@ const c = require('../control-server/shared/remote-protocol');
     const linked = (await client('/api/scanner/videos')).videos.find(v=>v.id===record_id);
     assert.deepEqual(linked.job_ids,[job.command.id]);
     assert.equal(linked.used,false);
+    await client('/api/commands', {requestId:randomUUID(),deviceId:first.id,type:'run',profile:'Default',scenario:'target',
+      scheduledAt:Date.now()+3600000,variables:{video_url:pasted.variables.video_url}},409);
+    assert.deepEqual(f.store.get('video',record_id).job_ids,[job.command.id], 'URL aliases cannot bypass a pending assignment');
     browser=await chromium.launch({channel:'chrome',headless:true});
     const ctx=await browser.newContext({permissions:['clipboard-read','clipboard-write']});
     const page=await ctx.newPage(); await page.goto(f.origin);

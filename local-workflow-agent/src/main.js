@@ -10,6 +10,7 @@ const { createScenarioStore, scenarioProfile } = require('./workflow/scenario-st
 const { chooseFile } = require('./integrations/chrome/file-picker');
 const { createProfileCache } = require('./integrations/chrome/profiles');
 const { inspectVideo, downloadVideo } = require('./integrations/video/video-download');
+const { needsReview } = require('./workflow/attempt-policy');
 const { createWorkflows } = require('./workflow/workflows');
 const { createAttemptJournal } = require('./workflow/attempt-journal');
 const { createAutomationApi } = require('./http/automation-api');
@@ -189,7 +190,7 @@ const server = http.createServer(async (request, response) => {
         return json(200, workflows.resolveConfirmation(body.profile, body.executionId, body.id, body.proceed));
       }
       if (request.method === 'GET' && route === '/api/status') return json(200, workflows.status(selected));
-      if (request.method === 'GET' && route === '/api/history') return json(200, { runs: workflows.listRuns(selected), storage: activity.syncStatus() });
+      if (request.method === 'GET' && route === '/api/history') return json(200, { runs: workflows.listRuns(selected).map(run => ({ ...run, needsReview: needsReview(run) })), storage: activity.syncStatus() });
       const historyMatch = route.match(/^\/api\/history\/([0-9a-f-]{36})$/);
       if (request.method === 'GET' && historyMatch) {
         const run = workflows.getRun(historyMatch[1]);
@@ -264,6 +265,7 @@ const server = http.createServer(async (request, response) => {
         const { runId } = await readBody(request);
         const previous = activity.readRun(runId);
         if (!previous || previous.running) throw new Error('Lượt chạy chưa kết thúc hoặc không tồn tại.');
+        if (needsReview(previous)) throw Error('Có thao tác đã đăng hoặc chưa xác minh. Kiểm tra trang trước khi tạo lượt chạy mới.');
         const saved = activity.readReplay(runId);
         const scenario = saved?.scenario || scenarios.load(previous.scenario);
         return json(200, workflows.start(previous.profile, scenario, saved?.uploadPath, previous.scenario, saved?.variables, saved?.timeoutMs));
@@ -286,7 +288,7 @@ const server = http.createServer(async (request, response) => {
     }
     const body = await readBody(request);
     const s = workflows.connect(body);
-    if (route === '/next') return json(200, workflows.next(s, body.stepProtocol, body.workerId));
+    if (route === '/next') return json(200, workflows.next(s, body.stepProtocol, body.workerId, body.bridgeVersion));
     if (route === '/attempt/prepare') workflows.prepareAttempt(s, body);
     if (route === '/result') workflows.result(s, body);
     if (route === '/pick/next') return json(200, s.picker);

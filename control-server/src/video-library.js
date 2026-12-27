@@ -154,6 +154,11 @@ function linkRun(store, command) {
   const identity = store.get('videoIdentity', JSON.stringify([command.owner, 'youtube', videoId]));
   if (!identity) return;
   const record = store.get('video', identity.record_id);
+  // The same video can arrive through a copied URL without videoRecordId.
+  // Resolve aliases before checking for an existing assignment in this transaction.
+  if (!record || record.owner !== command.owner) c.fail('Không tìm thấy video trong kho.', 409);
+  if (record.used || record.job_ids.some(id => PENDING_RUN.has(store.get('command', id)?.state)))
+    c.fail('Video đã dùng hoặc đang có job.', 409);
   command.videoRecord = record.id;
   record.job_ids.push(command.id);
   store.put('video', record, command.owner);
