@@ -18,3 +18,5 @@ Lệnh vận hành: [README](../README.md). Hợp đồng bảo trì: [PROJECT_C
 - Webserver hiển thị phiên bản agent và phiên bản giao thức extension thực tế theo profile (máy cũ có thể chưa báo phiên bản).
 - Lệnh bị từ chối trước khi chạy báo đúng nhóm lỗi: quyền, bản kịch bản, biến, giao việc, clip hoặc chuẩn bị workflow. Bước thiếu bằng chứng hiện lý do cố định thay vì gửi ngoại lệ/đường dẫn riêng tư từ máy local.
 - Nếu server mới nhưng extension cũ, cập nhật và reload extension, rồi làm mới tab đích. Không tự chạy lại khi bước đăng chưa xác minh.
+
+- Tương thích 2 dạng Reels cũ: nhận đúng chuỗi thao tác cũ (direct/indirect), chuẩn bị các bước v5 trong bộ nhớ, giữ biến/profile/đích đăng và nhãn upload của máy. Không ghi đè JSON đã lưu. Kịch bản tự tùy chỉnh không khớp vẫn bị chặn và cần điều kiện xác nhận.
