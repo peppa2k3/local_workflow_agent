@@ -18,19 +18,24 @@ function createBrowserDispatch({ scenarios, session, fail, pauseStep, persist })
         Date.now() > s.deadline || Date.now() > s.runDeadline ||
         s.attempt.state !== 'issued' || body.runId !== s.runId || body.id !== s.index ||
         body.attemptId !== s.stepToken || !Number.isInteger(body.tabId) || !/^https?:\/\//.test(body.url)) throw Error('Attempt hết hiệu lực');
+    const origin = new URL(body.url).origin;
+    if (s.currentStep.bindMedia && (body.tabId !== s.tabId || !s.currentUrl || origin !== new URL(s.currentUrl).origin)) {
+      throw Error('Tab hoặc origin của bản nháp đã thay đổi');
+    }
     if (s.steps[s.index].attempts > 1 && s.attempt.url &&
-        (body.tabId !== s.attempt.tabId || new URL(body.url).origin !== new URL(s.attempt.url).origin)) {
+        (body.tabId !== s.attempt.tabId || origin !== new URL(s.attempt.url).origin)) {
       throw Error('Tab hoặc origin đã thay đổi trước khi thử lại');
     }
     Object.assign(s.attempt, { state: 'prepared', prepared: true, tabId: body.tabId, url: body.url });
     persist(s);
   }
-  function next(s, protocol, workerId) {
+  function next(s, protocol, workerId, bridgeVersion) {
     const answer = { running: s.running, paused: Boolean(s.confirmation), runId: s.runId, step: null, tabId: s.tabId };
     if (s.confirmation?.kind === 'stepError') answer.errorPromptId = s.confirmation.id;
     const managed = protocol === 2 && typeof workerId === 'string' && workerId.length > 0;
     if (s.running && Date.now() > s.runDeadline) return answer;
     if (s.running && s.inFlight && managed && s.attempt?.managed && workerId !== s.attempt.workerId) {
+      s.readySince = Date.now();
       s.pendingMode = 'inspect';
       s.inFlight = false;
       s.attempt.state = 'worker_interrupted';
@@ -40,6 +45,11 @@ function createBrowserDispatch({ scenarios, session, fail, pauseStep, persist })
       if (s.pendingMode && (!managed || Date.now() < s.retryAt)) return answer;
       if (!managed && (s.currentStep.sideEffect || s.currentStep.reconcile || s.currentStep.retry?.attempts > 0)) {
         fail(s, 'Reload extension hỗ trợ runner quản lý attempt');
+        return { ...answer, running: false };
+      }
+      if ((s.currentStep.bindMedia || s.currentStep.verifyText || s.currentStep.completion?.reelLink ||
+          s.currentStep.completion?.mediaScope || s.currentStep.completion?.replacement) && (!managed || bridgeVersion !== 5)) {
+        fail(s, 'Bước này cần extension 5.0. Tải lại extension và trang đích.');
         return { ...answer, running: false };
       }
       s.requireToken = managed || protocol === 1;
@@ -64,20 +74,22 @@ function createBrowserDispatch({ scenarios, session, fail, pauseStep, persist })
           return { ...answer, paused: true };
         }
       }
+      s.readySince = null;
       s.awaitingFirstBrowserStep = false;
       s.connectionDeadline = 0;
       s.inFlight = true;
       s.stepStartedAt = Date.now();
       s.steps[s.index].started_at ||= new Date(s.stepStartedAt).toISOString();
       const step = s.currentStep;
-      const budget = scenarios.stepBudget ? scenarios.stepBudget(step) : (step.timeoutMs || 10000) + (step.navigationTimeoutMs || 30000) +
+      const budget = scenarios.stepBudget ? scenarios.stepBudget(managed ? { ...step, retry: undefined } : step) : (step.timeoutMs || 10000) + (step.navigationTimeoutMs || 30000) +
         (step.waitAfterMs || 0) + (step.times || 1) * (step.intervalMs || 2500) + 30000;
       s.deadline = Date.now() + budget;
       const previous = s.attempt;
       s.stepToken = previous.state === 'started' ? previous.id : randomUUID();
       const legacyHandoff = !managed && ['click', 'upload'].includes(step.action);
       s.attempt = { id: s.stepToken, managed, mode, workerId, state: legacyHandoff ? 'prepared' : 'issued',
-        tabId: previous.tabId ?? s.tabId, url: previous.url || s.currentUrl,
+        proofToken: mode === 'inspect' ? previous.proofToken || previous.id : undefined,
+        readOnly: previous.readOnly === true, tabId: previous.tabId ?? s.tabId, url: previous.url || s.currentUrl,
         requireRetryProof: step.action === 'upload' && mode === 'execute' && (previous.mode === 'inspect' || previous.requireRetryProof === true),
         prepared: legacyHandoff || (mode === 'inspect' && previous.prepared === true) };
       s.pendingMode = null;
@@ -88,7 +100,7 @@ function createBrowserDispatch({ scenarios, session, fail, pauseStep, persist })
       record.attemptId = s.stepToken;
       if (managed) {
         if (mode === 'execute') record.attempts = (record.attempts || 0) + 1;
-        Object.assign(answer.step, { attemptId: s.stepToken, mode, retry: { attempts: 0 }, originUrl: s.attempt.url,
+        Object.assign(answer.step, { attemptId: s.stepToken, mode, flowId: s.executionId, proofToken: s.attempt.proofToken, retry: { attempts: 0 }, originUrl: s.attempt.url,
           requireRetryProof: s.attempt.requireRetryProof,
           sideEffect: step.sideEffect || (step.completion?.stage === 'published' && step.action === 'click' ? 'publish' : step.action) });
         answer.tabId = s.attempt.tabId;

@@ -1,5 +1,5 @@
 {
-  "name": "Tải clip → upload Reels và điền tên phim (bản sao) (bản sao)",
+  "name": "Reels · Nhập mô tả trước khi bấm Tiếp",
   "variables": {
     "video_url": "clip:[Trọn bộ] Chiến Thần Y Tiên Xuống Núi Cưới Nữ Tổng Tài, Lộ Thân Thế Quét Sạch Kẻ Thù Mùa 1 #phimhay.mp4",
     "thu_muc_tai": "D:\\Videos\\giangloi",
@@ -10,43 +10,49 @@
   "steps": [
     {
       "action": "downloadVideo",
-      "label": "Tải clip và xác nhận file hoàn tất liliphim",
+      "label": "Chuẩn bị và kiểm tra video",
       "url": "{{video_url}}",
       "directory": "{{thu_muc_tai}}",
       "quality": 1080,
       "downloadTimeoutMs": 1800000
     },
     {
-      "action": "wait",
-      "ms": 5000,
-      "label": "Chờ 5s"
-    },
-    {
       "action": "openUrl",
       "label": "Mở trang Reels",
       "url": "{{reels_url}}",
       "completion": {
-        "locatorType": "text",
+        "locatorType": "role",
         "locator": "Tạo thước phim",
-        "state": "visible"
+        "state": "enabled",
+        "role": "button"
       },
       "navigationTimeoutMs": 60000
     },
     {
       "action": "upload",
-      "label": "Upload chính clip vừa tải",
+      "label": "Chọn video và kiểm tra bản nháp",
       "locatorType": "role",
       "locator": "Tạo thước phim",
       "filePath": "{{download_file_path}}",
-      "timeoutMs": 30000,
+      "timeoutMs": 20000,
       "navigationTimeoutMs": 300000,
       "completion": {
         "locatorType": "role",
         "role": "button",
         "locator": "Tiếp",
-        "state": "enabled"
+        "state": "enabled",
+        "mediaScope": "dialog",
+        "allowPreview": true,
+        "timeoutMs": 300000
       },
-      "role": "button"
+      "role": "button",
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop",
+      "pageUrl": "{{reels_url}}",
+      "publicationDesc": "{{ten_phim}}"
     },
     {
       "action": "type",
@@ -55,30 +61,60 @@
       "text": "{{ten_phim}}",
       "clear": true,
       "role": "presentation",
-      "index": 1,
-      "label": "nhap ten phim"
+      "label": "Nhập và kiểm tra mô tả",
+      "bindMedia": true,
+      "timeoutMs": 20000,
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop",
+      "verifyText": true
     },
     {
       "action": "click",
-      "label": "nhap tiep",
+      "label": "Chuyển bước và chờ Đăng",
       "locatorType": "role",
       "role": "button",
       "locator": "Tiếp",
-      "timeoutMs": 30000,
+      "timeoutMs": 20000,
       "completion": {
         "locatorType": "role",
         "role": "button",
         "locator": "Đăng",
-        "state": "enabled"
-      }
+        "state": "enabled",
+        "timeoutMs": 90000
+      },
+      "bindMedia": true,
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop"
     },
     {
       "action": "click",
       "locatorType": "role",
       "role": "button",
       "locator": "Đăng",
-      "timeoutMs": 5000,
-      "label": "Đăng clip"
+      "timeoutMs": 180000,
+      "label": "Đăng một lần và xác nhận liên kết Reels",
+      "bindMedia": true,
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop",
+      "sideEffect": "publish",
+      "uploadStep": 3,
+      "completion": {
+        "locatorType": "css",
+        "locator": "[role=\"alert\"] a[href*=\"/reel/\"], [role=\"status\"] a[href*=\"/reel/\"]",
+        "state": "visible",
+        "stage": "published",
+        "reelLink": true,
+        "timeoutMs": 120000
+      }
     }
   ],
   "profile": "Profile 1",

@@ -53,7 +53,10 @@ export function createConfirmations({ api, refresh, message }) {
       error = el('p', '', 'error'),
       actions = el('div', undefined, 'row');
     error.setAttribute('role', 'status');
-    for (const [label, proceed] of confirmation.kind === 'stepError' ? [['Sang bước kế tiếp', true], ['Thử lại bước', 'retry'], ['Dừng lượt chạy', false]] : [
+    for (const [label, proceed] of confirmation.kind === 'stepError' ? [
+      ...(confirmation.recoveryMode === 'stop' ? [] : [[confirmation.recoveryMode === 'inspect' ? 'Kiểm tra lại kết quả' : 'Thử lại bước', 'retry']]),
+      ['Dừng lượt chạy', false]
+    ] : [
       ['Yes', true],
       ['No', false],
     ]) {
@@ -84,7 +87,7 @@ export function createConfirmations({ api, refresh, message }) {
       const seconds = Math.ceil((confirmation.expiresAt - Date.now()) / 1000);
       if (seconds <= 0) return closePrompt();
       if (confirmation.kind === 'dashboard') { remaining.textContent = 'Hết hạn sau ' + seconds + ' giây.'; return; }
-      remaining.textContent = `Tự tiếp tục sau ${seconds} giây.`;
+      remaining.textContent = `${confirmation.kind === 'stepError' ? 'Tự dừng' : 'Tự tiếp tục'} sau ${seconds} giây.`;
     };
     if (scheduled) dialog.append(title, el('p', `${run.payload.scenario} · ${run.payload.profile}`));
     else

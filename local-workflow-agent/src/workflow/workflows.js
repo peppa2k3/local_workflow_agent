@@ -6,6 +6,7 @@ const { createBrowserDispatch } = require('./browser-dispatch');
 const { createBrowserResults } = require('./browser-result');
 const { linkUpload, beginUpload } = require('./steps/upload');
 const { runDownload } = require('./steps/download-video');
+const { validatePublication, recoveryMode, maySkip, isPublish } = require('./attempt-policy');
 const { runSplit } = require('./steps/split-video');
 
 function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesConfirmations = () => false, onChange = () => {}, openProfile, openFolder, downloadVideo, activity, prepareUpload, mediaGuard }) {
@@ -20,9 +21,9 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
     for (const s of sessions.values()) remap(s);
     for (const run of completed.values()) remap(run);
   });
-  function persist(s) {
+  function persist(s, request) {
     if (!s.executionId) return;
-    journal?.save(s);
+    journal?.save(s, request);
     activity?.saveRun(runStatus(s));
   }
   function endStep(s, state, error = '') {
@@ -36,8 +37,21 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
       waiting: s.running && (s.inFlight || s.localPending), startedAt: s.startedAt, endedAt: s.endedAt || null };
   }
   function finish(s, outcome) {
+    if (outcome === 'succeeded') {
+      const blocked = s.steps.find((record, index) => {
+        const step = s.workflow.steps[index];
+        if (record.state !== 'succeeded') return !(record.continued && maySkip(step, record));
+        return isPublish(step) && (record.verification !== 'confirmed' || record.stage !== 'published');
+      });
+      if (blocked) {
+        s.index = blocked.index;
+        outcome = 'failed';
+        s.error = blocked.error || 'Thiếu bằng chứng hoàn thành bước ' + blocked.number;
+        s.errorType ||= 'completion_unverified';
+      }
+    }
     if (outcome !== 'succeeded') endStep(s, outcome === 'failed' ? 'failed' : 'cancelled', s.error);
-    s.running = false; s.endedAt = Date.now(); s.outcome = outcome;
+    s.running = false; s.connectionDeadline = 0; s.inFlight = false; s.localPending = false; s.endedAt = Date.now(); s.outcome = outcome;
     try { persist(s); } catch (error) { s.error = `Cannot persist workflow history: ${error.message}`; s.outcome = 'failed'; }
     if (s.executionId) completed.set(s.executionId, runStatus(s));
     onChange();
@@ -104,19 +118,24 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
     s.error = String(error.message || error);
     endStep(s, 'failed', s.error);
     try {
-      const choice = await confirm(s, { kind: 'stepError', message: s.error, action: record.action });
+      const mode = recoveryMode(s, record);
+      const choice = await confirm(s, { kind: 'stepError', message: s.error, action: record.action, recoveryMode: mode });
       if (!s.running || s.runId !== runId) return;
-      s.releaseMedia?.(); s.releaseMedia = null;
-      if (choice === 'retry') {
-        // Legacy replies have no step token. Rotate the dispatch ID before repeating the same index.
-        s.runId = randomUUID();
-        s.steps[s.index] = { number: record.number, index: record.index, label: record.label,
-          action: record.action, state: 'pending', decisions: record.decisions };
-      } else {
-        record.continued = true;
-        s.index++;
-      }
+      if (choice !== 'retry' || mode === 'stop') return fail(s, s.error);
       s.error = ''; s.errorType = '';
+      if (mode === 'inspect') {
+        // Keep the prepared attempt, tab and media lock. A probe can never reissue the input.
+        s.pendingMode = 'inspect'; s.localPending = false; s.retryAt = 0;
+        s.attempt.readOnly = true;
+        Object.assign(record, { state: 'running', error: '', ended_at: null });
+        persist(s);
+        return;
+      }
+      s.releaseMedia?.(); s.releaseMedia = null;
+      s.runId = randomUUID();
+      s.steps[s.index] = { number: record.number, index: record.index, label: record.label,
+        action: record.action, state: 'pending', decisions: record.decisions,
+        previousAttempts: (record.previousAttempts || 0) + (record.attempts || 1) };
       void advance(s, s.runId);
     } catch (issue) {
       if (s.running && s.runId === runId) fail(s, issue);
@@ -150,7 +169,8 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
         else if (step.action === 'splitVideo') await runSplit(s, step, record, runId, downloadVideo, confirm);
         else if (step.action === 'openFolder') await openFolder(step.path);
         else {
-          if (s.awaitingFirstBrowserStep) ensureProfile(s);
+          s.readySince = Date.now();
+          ensureProfile(s);
           break;
         }
         if (!s.running || s.runId !== runId) return;
@@ -172,11 +192,12 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
     if (s.connectionDeadline || Date.now() - s.lastContact < 10000) return;
     const runId = s.runId;
     s.connectionDeadline = Date.now() + 60000;
+    if (!openProfile) return;
     openProfile(s.profile).catch(error => {
       if (s.running && s.runId === runId && s.connectionDeadline) fail(s, error);
     });
   }
-  function start(profile, scenario, uploadPath = '', scenarioName = null, variables = {}, timeoutMs, executionId = null, remote = false) {
+  function start(profile, scenario, uploadPath = '', scenarioName = null, variables = {}, timeoutMs, executionId = null, remote = false, request = null) {
     if (executionId) {
       if (!/^[0-9a-f-]{36}$/.test(executionId)) throw new Error('Invalid execution ID');
       if (getRun(executionId)) throw new Error('Execution ID already exists');
@@ -184,6 +205,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
     const s = session(profile);
     if (s.running) throw new Error('Stop this profile before starting another scenario');
     const workflow = scenarios.prepare(overrideVariables(scenario, variables), uploadPath);
+    validatePublication(workflow.steps);
     stop(profile);
     Object.assign(s, { workflow, remote, restored: false, attempt: null, pendingMode: null, retryAt: 0, scenarioName: scenarioName || scenario.name || null, uploadPath, currentStep: null, currentUrl: '', uploadFile: null,
       steps: workflow.steps.map((step, index) => ({ index, number: index + 1, action: step.action, label: step.label?.trim() || `Bước ${index + 1}`,
@@ -194,7 +216,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
     s.runDeadline = Date.now() + (timeoutMs ?? defaultTimeout);
     try {
       activity?.saveReplay?.(s.executionId, { scenario, variables, uploadPath, timeoutMs });
-      persist(s);
+      persist(s, request);
     } catch (error) { s.running = false; s.outcome = 'failed'; throw error; }
     onChange();
     void advance(s, s.runId);
@@ -209,7 +231,13 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
         continue;
       }
       if (s.confirmation) continue;
-      if (s.running && s.awaitingFirstBrowserStep && !s.localPending) {
+      if (s.running && !s.inFlight && !s.localPending && Date.now() >= (s.retryAt || 0)) {
+        // /state is not proof that a worker is accepting work. Bound the dispatch gap as well.
+        s.readySince ??= Date.now();
+        if (Date.now() - s.readySince > 70000 && !s.connectionDeadline) {
+          fail(s, 'Extension không nhận bước mới trong 70 giây. Kiểm tra profile và tải lại extension.');
+          continue;
+        }
         if (s.connectionDeadline && Date.now() >= s.connectionDeadline) {
           fail(s, `Extension chưa kết nối với ${s.profile} sau 60 giây. Kiểm tra extension và profile trong Extension options.`);
           continue;
@@ -217,7 +245,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
         ensureProfile(s);
       }
       if (s.running && s.inFlight && (runExpired || Date.now() > s.deadline)) {
-        if (!runExpired && s.attempt?.managed && s.attempt.mode === 'execute' && (s.currentStep.reconcile || s.currentStep.sideEffect === 'menu')) {
+        if (!runExpired && s.attempt?.managed && s.attempt.mode === 'execute' && (s.currentStep.reconcile || s.currentStep.completion?.reelLink || s.currentStep.sideEffect === 'menu')) {
           s.attempt.state = 'unverified';
           s.pendingMode = 'inspect';
           s.inFlight = false;
@@ -234,7 +262,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
   function usesScenario(name) {
     return [...sessions.values()].some(s => s.running && s.scenarioName === name);
   }
-  return { resolveConfirmation, usesScenario, session, status, start, stop, connect, next, prepareAttempt, result, expire, getRun, stopRun,
+  return { findRequest: journal?.findRequest, resolveConfirmation, usesScenario, session, status, start, stop, connect, next, prepareAttempt, result, expire, getRun, stopRun,
     listRuns: profile => activity ? activity.listRuns(profile) : [...completed.values()].filter(run => !profile || run.profile === profile).reverse() };
 }
 

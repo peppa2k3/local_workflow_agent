@@ -55,7 +55,7 @@ export default function DevicesPage() {
                 </svg>
               </span>
               <h2>Chọn thiết bị để bắt đầu</h2>
-              <p>Chọn một thiết bị để xem trạng thái và chạy kịch bản.</p>
+              <p id="draft-hint">Chọn một thiết bị để xem trạng thái và chạy kịch bản.</p>
             </div>
             <section id="detail" hidden>
               <div className="panel">
@@ -66,13 +66,11 @@ export default function DevicesPage() {
                   <p id="activity" className="muted"></p>
                 </div>
                 <div id="metrics" className="device-summary"></div>
-                <p id="profiles" className="muted"></p>
-                <button id="revoke" className="danger">
-                  Thu hồi kết nối thiết bị
-                </button>{' '}
-                <button id="remove-device" className="danger" hidden>
-                  Gỡ khỏi danh sách
-                </button>
+                <div className="device-actions">
+                  <p id="profiles" className="muted"></p>
+                  <button id="revoke" className="danger">Thu hồi kết nối thiết bị</button>
+                  <button id="remove-device" className="danger" hidden>Gỡ khỏi danh sách</button>
+                </div>
               </div>
               <RunScenarioForm />
               <section id="local-tasks" className="panel" hidden>
@@ -93,6 +91,7 @@ export default function DevicesPage() {
               <section className="panel history-panel" aria-labelledby="history-title">
                 <div className="history-heading">
                   <h2 id="history-title">Lịch sử điều khiển</h2>
+                  <a id="resume-draft" href="/devices?draft=1" hidden>Quay về giao việc</a>
                   <small>Mới nhất trước · Tự cập nhật</small>
                 </div>
                 <nav

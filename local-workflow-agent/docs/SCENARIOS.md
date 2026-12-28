@@ -335,7 +335,25 @@ Chọn máy và kịch bản trong Kho video, sau đó bấm **Giao job cho máy
 
 Đặt `scenario_id` (ví dụ `downup-giangloi`) giống nhau trên các máy đồng bộ. Nếu bỏ trống, hệ thống dùng tên file bỏ đuôi JSON. Trong Kho video, chọn kịch bản và lưu hạn mức hằng ngày. Hạn mức dùng chung theo tài khoản và ID, số 0 dừng giao tự động, ô trống cho phép không giới hạn. Server tính một lượt khi tạo job tự động, kể cả job sau đó chạy lỗi. Giao lại cùng job không tăng số lượt. Ngày mới bắt đầu lúc 00:00 UTC+7.
 
-### Retry, timeout và xác nhận upload (extension 4.3)
+## Chạy hai mẫu Reels trên v5
+
+Cập nhật Control Server, agent và extension lên 5.0.0 cùng đợt. Dừng các lượt cũ trước khi nâng cấp. Chạy lại `node local-agent.js`, mở `chrome://extensions` và chọn **Tải lại** cho Local Workflow Agent Bridge trong từng profile. Tải lại dashboard và các tab đích. Kiểm tra profile, trang, ngôn ngữ, đường dẫn tải và video trước khi chạy. Hai mẫu thực hiện thao tác đăng thật khi kết nối tài khoản thật.
+
+| Mẫu | Các bước sau khi mở trang | Vị trí upload |
+| --- | --- | --- |
+| [downup-1-direct.json](../scenarios/downup-1-direct.json) | Chọn video, nhập mô tả, Tiếp, Đăng | 3 |
+| [downup-1-indirect.json](../scenarios/downup-1-indirect.json) | Tạo thước phim, chọn video, Tiếp, Tiếp, nhập mô tả, Đăng | 4 |
+
+Sáu mẫu khác giữ nguyên. Kiểm tra điều kiện từng bước trước khi dùng lại. Khi nhận diện bước Đăng, runner từ chối luồng có click hoặc upload thiếu điều kiện xác nhận hoặc đối soát trước đó. Không dùng `onError: "continue"` trong phần này của kịch bản. Với nút CSS không có tên ngữ nghĩa, khai báo rõ `sideEffect: "publish"` và `completion.stage: "published"`.
+
+- `mediaScope: "dialog"` cần một mục media mới trong hộp thoại đang mở và đúng nút Tiếp khả dụng. `allowPreview: true` cũng chấp nhận một video blob mới đã tải metadata nếu trang không có mục tên file. Preview chỉ xác nhận có bản nháp. `bindMedia: true` buộc các thao tác sau ở cùng lượt chạy và trong chính hộp thoại đó. Nếu trang thay toàn bộ hộp thoại, bước sẽ dừng để kiểm tra.
+- `verifyText: true` đọc lại mô tả ba lần liên tiếp cách nhau 100 ms. Hai mẫu cho phép thử thêm tối đa hai lần khi lỗi tạm thời xảy ra trước khi gửi thao tác hoặc khi có thể nhập lại với `clear: true`.
+- `replacement: true` theo dõi nút Tiếp cũ bị thay bằng nút khả dụng mới. Nếu giao diện dùng lại cùng một nút, cần chọn tín hiệu riêng cho màn hình tiếp theo.
+- `reelLink: true` cần một thông báo hiển thị với vai trò `status` hoặc `alert` và lời xác nhận như “Thước phim của bạn đã được đăng” hoặc “Your reel has been published”. Trong đó phải có một liên kết mới cùng nguồn dạng `/reel/123`. Hệ thống loại ID có sẵn trước thao tác và lưu URL bỏ phần truy vấn. Tín hiệu này phụ thuộc giao diện, không bảo đảm bài đã hiển thị công khai hoặc đúng tài khoản. Nếu nền tảng chỉ báo đang xử lý, không hiện liên kết hoặc dùng câu khác, kiểm tra trang trước khi tạo lượt mới.
+- Khi máy báo hoàn tất video, server kiểm tra mã lượt, số bước và kết quả. Luồng đăng phải có bước đã xác minh gắn với file. Lệnh chỉ xử lý video local có loại xác nhận riêng. Nếu lệnh video báo thành công mà thiếu bằng chứng, server giữ `unknown` và không tự giao lại. Lịch sử đã tạo trước v5 không tự được sửa.
+- Khóa theo URL, đường dẫn, tên file hoặc mã băm chỉ có hiệu lực trong cùng tiến trình agent. Các tài nguyên độc lập được phép chạy đồng thời. Chỉ mục lịch sử được tạo khi khởi động và cập nhật khi agent ghi file. Khởi động lại nếu khôi phục lịch sử từ bản sao lưu.
+
+### Retry, timeout và xác nhận upload (extension 5.0)
 
 Runner lưu từng lần thực hiện trong `workflow.sqlite` ở thư mục dữ liệu agent. Khóa là `runId` của bridge, `stepId` (index từ 0) và `attemptId`. Trước khi extension click hoặc đưa file vào input, agent ghi trạng thái `prepared`, ID tab và URL. Extension lưu phản hồi chưa giao trong Chrome storage. Khi kết nối lại, agent chỉ nhận kết quả của attempt còn hiệu lực.
 
@@ -370,7 +388,7 @@ Với upload hoặc bản nháp, `reconcile` có thể đối chiếu ID ổn đ
 
 Chọn selector theo giao diện website. `successSelector` phải biểu thị kết quả nghiệp vụ cuối cùng trong đúng một mục khớp ID. `retrySelector` chỉ dùng cho upload khi website xác nhận có thể gửi lại an toàn; trạng thái này được kiểm tra lần nữa ngay trước khi gán file. Sau khi tiến trình agent khởi động lại, runner chỉ cho đối soát upload cũ do khóa media trong bộ nhớ đã mất. Cập nhật agent, reload extension và tải lại trang đích để dùng giao thức mới.
 
-Khởi động lại agent, Reload extension và tải lại trang đích. Các trường nâng cao là tùy chọn. Kịch bản cũ vẫn nhận CSS `selector`. Agent cấp ngân sách thời gian cho từng step và dùng token để nhận đúng kết quả. Khi bước lỗi hoặc click/upload chưa xác minh được kết quả, dashboard hiển thị lỗi và chờ 30 giây. **Sang bước kế tiếp** là mặc định khi hết giờ. **Thử lại bước** thực hiện lại đúng bước đang lỗi. Kiểm tra trang trước khi chọn thử lại upload hoặc đăng bài để tránh trùng. **Dừng lượt chạy** kết thúc tại bước đó. Hết hạn toàn bộ lượt chạy vẫn dừng kịch bản.
+Khi lỗi bước, dashboard chờ 30 giây rồi **dừng tại bước lỗi**. Máy chia sẻ xác nhận dành thêm tối đa 4 giây nhận quyết định đã gửi đúng hạn. Hộp tải video vẫn giữ mặc định Yes. **Thử lại bước** chỉ xuất hiện khi có thể lặp thao tác an toàn. **Kiểm tra lại kết quả** chỉ đọc bằng chứng của lần đã gửi, không bấm lại. Nếu chưa xác minh được, mở đúng tab, kiểm tra bài đã tạo và xem lịch sử trước khi chạy mới. Lịch sử ẩn nút chạy lại với lượt đã đăng hoặc có thao tác cần đối soát. Nếu mất liên lạc giữa các bước, agent thử mở lại profile và chờ kết nối tối đa 60 giây.
 
 Máy đã ghép nối chia sẻ hộp xác nhận với dashboard server cho profile và kịch bản được cấp quyền. Lịch sử local ghi lỗi và quyết định theo bước. **Chạy lại từ đầu** tạo lượt chạy mới trên cùng profile. Local dùng bản kịch bản và đầu vào đã lưu của lượt chạy mới, hoặc kịch bản hiện tại cho lịch sử cũ. Lịch sử điều khiển trên server dùng kịch bản hiện tại và các tham số của lệnh cũ.
 

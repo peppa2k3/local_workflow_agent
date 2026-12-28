@@ -56,6 +56,21 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   const waiting = new AbortController();
   const cancelled = guard.check({ action: 'downloadVideo', url: 'https://fresh.test/v' }, null, { ...context, signal: waiting.signal });
   waiting.abort(); await assert.rejects(cancelled, /hủy/); held();
+  // Different content proceeds while an overlapping key, even via a cancelled waiter, remains fenced.
+  const fileLock = (filePath, asset_id, signal = context.signal) => guard.check({ action: 'upload', filePath }, { asset_id }, { ...context, signal });
+  const releaseA = await fileLock('/a/one.mp4', 'A');
+  const waitingA = new AbortController();
+  const cancelledA = fileLock('/b/ONE.mp4', 'B', waitingA.signal);
+  waitingA.abort();
+  await assert.rejects(cancelledA, /hủy/);
+  const events = [];
+  const parallel = Promise.all([
+    fileLock('/c/one.mp4', 'C').then(done => { events.push('name'); done(); }),
+    fileLock('/d/two.mp4', 'A').then(done => { events.push('hash'); done(); }),
+    fileLock('/e/three.mp4', 'D').then(done => { events.push('independent'); done(); })
+  ]);
+  await tick(); assert.deepEqual(events, ['independent']);
+  releaseA(); await parallel; assert.equal(events.length, 3);
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const page = await browser.newPage(); let body;

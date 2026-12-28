@@ -37,7 +37,7 @@ const { chromium } = require('playwright');
       if (route.request().url().includes(ids[1])) return route.abort();
       return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aZkAAAAASUVORK5CYII=', 'base64') });
     });
-    await page.route('https://www.youtube.com/**', route => route.fulfill({ contentType: 'text/html', body: 'Video nguồn' }));
+    await page.context().route('https://www.youtube.com/**', route => route.fulfill({ contentType: 'text/html', body: 'Video nguồn' }));
     await page.route('https://scanner.test/**', async route => {
       const request = route.request();
       const url = new URL(request.url()).pathname;

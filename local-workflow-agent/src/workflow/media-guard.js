@@ -5,12 +5,19 @@ const { casefold } = require('../storage/casefold');
 // Serialize media checks through acknowledgement so two local profiles cannot pass
 // the same preflight before the first operation is recorded.
 function createMediaGuard({ activity, mongo }) {
-  let tail = Promise.resolve();
-  async function acquire(signal) {
-    const previous = tail;
+  // Reserve all matching keys synchronously. If a waiter aborts, its successor
+  // still waits for every predecessor. Unrelated files can run in parallel.
+  const locks = new Map();
+  async function acquire(keys, signal) {
+    signal.throwIfAborted();
+    const previous = Promise.all(keys.map(key => locks.get(key)));
     let release;
     const held = new Promise(resolve => { release = resolve; });
-    tail = previous.then(() => held);
+    const tail = previous.then(() => held);
+    for (const key of keys) locks.set(key, tail);
+    tail.then(() => {
+      for (const key of keys) if (locks.get(key) === tail) locks.delete(key);
+    });
     let abort;
     try {
       signal.throwIfAborted();
@@ -58,7 +65,9 @@ function createMediaGuard({ activity, mongo }) {
     return matches.slice(0, 10);
   }
   async function check(step, file, context) {
-    const release = await acquire(context.signal);
+    const keys = step.action === 'downloadVideo' ? ['url:' + canonicalUrl(step.url)] :
+      ['file:' + fold(step.filePath), 'name:' + fold(path.basename(step.filePath)), 'asset:' + file.asset_id];
+    const release = await acquire(keys, context.signal);
     try {
       const matches = await duplicates(step, file);
       context.signal.throwIfAborted();

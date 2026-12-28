@@ -139,8 +139,16 @@ function createControlServer({ store, publicUrl, allowHttp = false, trustProxy =
         if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 50) c.fail('Invalid page size');
         const rows = store.list('video', user.id).reverse().map(v => ({ ...v, tags: library.tagsFor(v) })).filter(v =>
           (!used || String(v.used) === used) && [v.title,v.type_topic,v.source_name,v.video_id,v.source_device_id,...v.tags].some(s => s.toLocaleLowerCase('vi').includes(query)));
-        return json(200, { videos:rows.slice(page * pageSize, (page + 1) * pageSize).map(v => v.assignment_job
-          ? { ...v, assignment_state: store.get('command', v.assignment_job)?.state } : v), total:rows.length });
+        const videos = rows.slice(page * pageSize, (page + 1) * pageSize).map(v => {
+          const pending = v.used ? undefined : library.pendingRun(store, v);
+          return {
+            ...v,
+            pending_state: pending?.state,
+            pending_device_id: pending?.deviceId,
+            assignment_state: v.assignment_job ? store.get('command', v.assignment_job)?.state : undefined,
+          };
+        });
+        return json(200, { videos, total: rows.length });
       }
       if (req.method === 'POST' && ['/api/scanner/videos/status','/api/scanner/videos/delete'].includes(route))
         return json(200,library.editRecord(store,user.id,data,route.endsWith('/delete')));

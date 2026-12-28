@@ -8,7 +8,8 @@ export function useLibrary() {
     createApi(
       () => token.current,
       () => {
-        throw Error('Mở trang Thiết bị và đăng nhập để xem kho video.');
+        location.replace('/devices');
+        throw Error('Đăng nhập để xem kho video.');
       },
     ),
   );

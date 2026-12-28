@@ -14,6 +14,8 @@ Load unpacked bằng chính thư mục này. Hướng dẫn: [SETUP](../guides-l
 
 Thư mục này triển khai độc lập. Đóng ZIP ngay tại đây bằng `powershell -NoProfile -ExecutionPolicy Bypass -File package.ps1`; kết quả trong `dist/`. Chỉ sáu file runtime được đóng gói, không chứa script/README/token. Script không tự publish Chrome Web Store. Khi chạy `npm run package:extension` ở gốc repo, wrapper vẫn xuất ZIP vào `dist/` ở gốc để tương thích.
 
+Bản 5.0 theo dõi các thay đổi ngắn sau click, kiểm tra nội dung đã nhập và giới hạn thao tác trong bản nháp đang dùng. Cập nhật cả agent và Control Server, tải lại extension trong từng profile rồi tải lại trang. Xem [hai mẫu Reels và điều kiện xác nhận](../local-workflow-agent/docs/SCENARIOS.md#chạy-hai-mẫu-reels-trên-v5).
+
 Bản 4.3 bổ sung retry có giới hạn, token theo step và trạng thái chưa xác minh. Khởi động lại agent, reload extension và trang đích. Xem [cấu hình và ví dụ](../local-workflow-agent/docs/SCENARIOS.md).
 
 Bản 4.2.2 sửa timeout sau click trên trang có video/progress cập nhật DOM liên

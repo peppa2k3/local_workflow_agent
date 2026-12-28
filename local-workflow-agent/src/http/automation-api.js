@@ -5,7 +5,6 @@ function createAutomationApi({ workflows, scenarios, profiles, readBody, token =
   if (token && (!/^[\x21-\x7e]{32,256}$/.test(token))) throw new Error('LOCAL_AGENT_API_TOKEN must contain 32–256 printable ASCII characters without spaces');
   const digest = value => createHash('sha256').update(value).digest();
   const secret = token ? digest(token) : null;
-  const requests = new Map();
   function authorized(request) {
     return !!secret && timingSafeEqual(secret, digest((request.headers.authorization || '').replace(/^Bearer /, '')))
       && request.headers.authorization?.startsWith('Bearer ');
@@ -37,20 +36,18 @@ function createAutomationApi({ workflows, scenarios, profiles, readBody, token =
       if (key !== undefined && !/^[a-zA-Z0-9_-]{1,128}$/.test(key)) throw apiError(400, 'Invalid Idempotency-Key');
       const fingerprint = digest(JSON.stringify(body, (_, value) => value && typeof value === 'object' && !Array.isArray(value)
         ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)).toString('hex');
-      if (key && requests.has(key)) {
-        const prior = requests.get(key);
+      const keyHash = key && digest(key).toString('hex');
+      const prior = keyHash && workflows.findRequest(keyHash);
+      if (prior) {
         if (prior.fingerprint !== fingerprint) throw apiError(409, 'Idempotency-Key already used with different parameters');
         const run = workflows.getRun(prior.runId);
-        if (!run) throw apiError(410, 'Run expired; use a new Idempotency-Key for a new run');
+        if (!run) throw apiError(410, 'Run history unavailable. Check the target before starting another run.');
         return json(200, run);
       }
       if (!scenarios.list().includes(body.scenario)) throw apiError(404, 'Scenario not found');
       if (workflows.status(body.profile).running) throw apiError(409, 'Profile already running a scenario');
-      const run = workflows.start(body.profile, scenarios.load(body.scenario), body.uploadPath || '', body.scenario, body.variables, body.timeoutMs);
-      if (key) {
-        requests.set(key, { fingerprint, runId: run.runId });
-        while (requests.size > 200) requests.delete(requests.keys().next().value);
-      }
+      const run = workflows.start(body.profile, scenarios.load(body.scenario), body.uploadPath || '', body.scenario,
+        body.variables, body.timeoutMs, null, false, keyHash ? { keyHash, fingerprint } : null);
       return json(202, run);
     }
     const match = route.match(/^\/runs\/([0-9a-f-]{36})(\/stop)?$/);

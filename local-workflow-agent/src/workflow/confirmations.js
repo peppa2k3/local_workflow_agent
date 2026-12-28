@@ -22,7 +22,7 @@ function createConfirmations({ session, persist, stop, status, sharesConfirmatio
           const { id, expiresAt } = s.confirmation;
           // A remote decision recorded before the deadline can arrive on the next device poll.
           timer = setTimeout(() => {
-            try { resolveConfirmation(s.profile, s.executionId, id, true, 'timeout'); }
+            try { resolveConfirmation(s.profile, s.executionId, id, issue.kind === 'download', 'timeout'); }
             catch (error) { clean(); reject(error); }
           }, Math.max(0, expiresAt - Date.now()) + (s.remote || sharesConfirmations(s.profile, s.scenarioName) ? 4000 : 0));
           if (issue.kind === 'stepError') timer.unref?.();
@@ -34,6 +34,10 @@ function createConfirmations({ session, persist, stop, status, sharesConfirmatio
     const s = session(profile);
     if (!s.running || s.executionId !== executionId || !s.confirmation || s.confirmation.id !== id || (typeof proceed !== 'boolean' && !(s.confirmation.kind === 'stepError' && proceed === 'retry'))) throw new Error('Xác nhận đã hết hiệu lực. Làm mới trạng thái.');
     if (source === 'local' && s.confirmation.expiresAt <= Date.now()) throw new Error('Đã hết thời gian xác nhận.');
+    if (s.confirmation.kind === 'stepError' && (proceed === true ||
+        (proceed === 'retry' && !['retry', 'inspect'].includes(s.confirmation.recoveryMode)))) {
+      throw new Error('Không thể bỏ qua hoặc lặp lại bước chưa xác minh.');
+    }
     s.steps[s.index].decisions ||= [];
     s.steps[s.index].decisions.push({ ...structuredClone(s.confirmation), proceed, source, at: new Date().toISOString() });
     persist(s);

@@ -78,7 +78,7 @@ function recordUploadResult(s, body, confirmed, activity) {
     const source = s.steps[sourceNumber - 1];
     const event = source.upload;
     source.upload = activity.recordUpload({ filePath: event.file_path, pageId: event.page_id, pageUrl: event.page_url, publicationDesc: event.description },
-      event, { runId: s.executionId, index: event.step_index, actualUrl: event.actual_url, stage: body.stage, confirmed: true });
+      event, { runId: s.executionId, index: event.step_index, actualUrl: event.actual_url, stage: body.stage, confirmed: true, postUrl: s.steps[s.index].publicationUrl });
   }
 }
 

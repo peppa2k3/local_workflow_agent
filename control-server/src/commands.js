@@ -3,7 +3,7 @@ const c = require('../shared/remote-protocol');
 const { linkRun } = require('./video-library');
 const assignment = require('./assignment');
 const scenarioPool = require('./scenarios-pool');
-const { ACTIVE, SCHEDULE_STATES, RESERVED, PENDING_RUN, createCommand } = require('./command-record');
+const { ACTIVE, SCHEDULE_STATES, RESERVED, createCommand } = require('./command-record');
 const TERMINAL = ['succeeded', 'failed', 'cancelled', 'interrupted', 'rejected', 'unknown', 'expired'];
 const clipTargetId = id => typeof id === 'string' && /^[a-f0-9]{64}$/.test(id);
 const clipName = name => typeof name === 'string' && name.length <= 255 &&
@@ -88,7 +88,18 @@ function snapshot(value, command) {
     confirmation = { id: c.uuid(pending.id), step: pending.step, name: c.text(pending.name, 255), filePath: c.text(pending.filePath, 32767),
       expiresAt: pending.expiresAt, reused: pending.reused === true, duplicate: pending.duplicate === true };
   }
-  return { runId: command.type === 'run' ? command.id : command.payload.runId, state: value.state,
+  const receipt = value.receipt;
+  const verified = command.type === 'run' && command.videoRecord && value.state === 'succeeded';
+  if (command.videoRecord && value.state !== 'succeeded' && value.needsReview === true) {
+    return { runId: command.id, state: 'unknown', steps: [], message: 'Có thao tác chưa đối soát. Kiểm tra trước khi giao lại video.' };
+  }
+  if (verified && !assignment.validReceipt(command, value)) {
+    return { runId: command.id, state: 'unknown', steps: [], message: 'Chưa đủ bằng chứng hoàn tất video. Kiểm tra lịch sử local trước khi chạy lại.' };
+  }
+  return { needsReview: value.needsReview === true, ...(verified && { receipt: { kind: receipt.kind, runId: command.id, total: receipt.total,
+      number: receipt.number, attemptId: receipt.attemptId, assetId: receipt.assetId,
+      publicationUrl: typeof receipt.publicationUrl === 'string' ? receipt.publicationUrl.slice(0, 1024) : undefined } }),
+    runId: command.type === 'run' ? command.id : command.payload.runId, state: value.state,
     ...(confirmation && { confirmation }),
     index: Number.isInteger(value.index) && value.index >= 0 ? value.index : 0,
     total: Number.isInteger(value.total) && value.total >= 0 ? value.total : 0,
@@ -140,6 +151,8 @@ function createCommandApi(store) {
       const prompt = d.prompts?.find(p => p.id === data.id && p.runId === data.runId);
       if (typeof data.proceed !== 'boolean' && !(prompt?.kind === 'stepError' && data.proceed === 'retry')) c.fail('Invalid decision');
       if (prompt) {
+        if (prompt.kind === 'stepError' && (data.proceed === true ||
+            (data.proceed === 'retry' && prompt.recoveryMode === 'stop'))) c.fail('Unsafe recovery decision', 409);
         if (d.revoked || d.leaseUntil <= Date.now() || prompt.expiresAt <= Date.now()) c.fail('Confirmation expired', 409);
         if (prompt.proceed !== undefined && prompt.proceed !== data.proceed) c.fail('Already answered', 409);
         prompt.proceed = data.proceed;
@@ -235,6 +248,8 @@ function createCommandApi(store) {
     } else if (type === 'run') {
       if (payload.pool && d.metadata.allowScenarioPool !== true) c.fail('Local policy does not permit the scenario pool', 403);
       const scenario = payload.pool ? { variables: Object.keys(payload.pool.document.variables || {}) } : d.metadata.scenarios?.find(s => s.name === payload.scenario);
+      command.requiresPublication = scenario?.assignment?.browser === true ||
+        Boolean(payload.pool?.document.steps.some(step => ['click', 'upload'].includes(step.action)));
       if (!d.metadata.profiles?.some(p => p.directory === payload.profile) || !scenario) c.fail('Not allowed by local policy', 403);
       if (Object.entries(payload.variables).some(([k, v]) => !scenario.variables.includes(k) || !['string', 'number', 'boolean'].includes(typeof v) || (typeof v === 'number' && !Number.isFinite(v)))) c.fail('Variable is not allowed by local policy', 403);
       if (Object.keys(payload.clips || {}).some(id => !scenario.clipTargets?.some(t => t.id === id))) c.fail('Clip target is not allowed by local policy', 403);
@@ -251,11 +266,6 @@ function createCommandApi(store) {
       if (type === 'stop') {
         const run = store.get('command', payload.runId);
         if (run.state === 'queued' || SCHEDULE_STATES.includes(run.state)) { run.state = 'cancelled'; run.updated = Date.now(); store.put('command', run, user.id); command.state = 'succeeded'; }
-      }
-      if (payload.videoRecordId) {
-        const clip = store.get('video', payload.videoRecordId);
-        if (!clip || clip.owner !== user.id || clip.video_url !== payload.variables.video_url) c.fail('Video đã thay đổi hoặc không còn trong kho.',409);
-        if (clip.used || clip.job_ids.some(id => PENDING_RUN.has(store.get('command',id)?.state))) c.fail('Video đã dùng hoặc đang có job.',409);
       }
       linkRun(store, command);
       store.put('command', command, user.id);

@@ -52,6 +52,8 @@ function validateStep(step, uploadPath = '') {
     const url = new URL(step.url);
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error('openUrl requires http or https');
   }
+  if (step.verifyText !== undefined && (typeof step.verifyText !== 'boolean' || step.action !== 'type')) throw Error('verifyText chỉ dùng với type');
+  if (step.bindMedia !== undefined && (typeof step.bindMedia !== 'boolean' || !['click', 'type'].includes(step.action))) throw Error('bindMedia chỉ dùng với click hoặc type');
   validateRetry(step);
   validateCompletion(step, warnings);
   // A click can succeed while its button remains and video/progress keeps the

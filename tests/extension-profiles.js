@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const {spawn} = require('node:child_process');
+const {spawn, execFileSync} = require('node:child_process');
+const {fixture} = require('./helpers/reels-flows');
 const {once} = require('node:events');
 const {chromium} = require('playwright');
 
@@ -98,6 +99,32 @@ const {chromium} = require('playwright');
     assert.equal(published.state, 'succeeded', published.error);
     const posted = context.pages().find(tab => tab.url() === targetUrl);
     assert.equal(await posted.locator('#post').getAttribute('data-count'), '1');
+    // Exercise the deployed MV3 bridge, agent HTTP protocol, ffprobe and CDP
+    // against a temporary profile. No external account or source media is used.
+    for (const kind of ['direct', 'indirect']) {
+      const name = 'downup-1-' + kind, indirect = kind === 'indirect';
+      const sample = JSON.parse(fs.readFileSync(path.join(root, 'local-workflow-agent/scenarios', name + '.json'), 'utf8'));
+      const reels = 'http://fixture.test/reels-' + kind;
+      const title = 'Thử mô tả ' + kind;
+      const filename = title + '.mp4';
+      execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-loglevel', 'error', '-f', 'lavfi',
+        '-i', 'color=c=' + (indirect ? 'green' : 'blue') + ':s=96x128:d=1', '-c:v', 'mpeg4', path.join(temp, filename)]);
+      Object.assign(sample.variables, { video_url: 'clip:' + filename, thu_muc_tai: temp, reels_url: reels });
+      sample.profile = 'Profile 2';
+      fs.writeFileSync(path.join(scenarios, name + '.json'), JSON.stringify(sample));
+      await context.route(reels, route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture(indirect) }));
+      let result = await api('/api/v1/runs', { scenario: name, profile: sample.profile, timeoutMs: 60000 });
+      for (let i = 0; i < 250 && result.running && !result.paused; i++) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        result = await api('/api/v1/runs/' + result.runId);
+      }
+      assert.equal(result.state, 'succeeded', result.error || result.confirmation?.message || 'Stalled at ' + result.stepLabel);
+      assert.equal(result.steps.at(-1).publicationUrl, 'http://fixture.test/reel/123');
+      assert.equal(result.steps.find(step => step.action === 'upload').upload.state, 'published');
+      const target = context.pages().find(tab => tab.url() === reels);
+      assert.deepEqual(await target.evaluate(() => window.stats), { next: indirect ? 2 : 1, posts: 1, text: title });
+      console.log('Native MV3 ' + kind + ' passed with a temporary local MP4.');
+    }
     fs.mkdirSync(path.join(root, 'test-results'), {recursive: true});
     await page.screenshot({path: path.join(root, 'test-results/extension-profile-options.png')});
     for (const status of [400, 401, 404]) {

@@ -137,7 +137,11 @@ async function waitForCompletion(job, step, baseline) {
   while (Date.now() < deadline) {
     await waitForPage(job, { navigationTimeoutMs: Math.max(1, deadline - Date.now()), settleMs: 0 });
     const result = await probeCompletion(job, step);
-    if (result.satisfied && armed) return;
+    if (result.satisfied && (armed || result.observed)) {
+      if (step.completion.reelLink && !result.publicationUrl) throw stepError('Thiếu liên kết bài đăng', 'missing_post_link');
+      job.publicationUrl = result.publicationUrl;
+      return;
+    }
     if (result.satisfied === false && result.matched !== undefined) armed = true;
     reason = armed ? result.reason || '' : 'điều kiện đã có trước khi gửi thao tác';
     await sleepJob(job, 150);
@@ -204,6 +208,10 @@ async function attempt(job, step) {
     await waitForPage(job, { navigationTimeoutMs: step.navigationTimeoutMs, settleMs: 0 });
     await checkRunning(job, true);
     job.actionUrl = (await chrome.tabs.get(job.tabId)).url || '';
+    if (step.bindMedia || step.verifyText || step.completion?.mediaScope || step.completion?.reelLink || step.completion?.replacement) {
+      const bridge = await pageMessage(job.tabId, { type: 'ready' });
+      if (bridge.bridgeVersion !== 5) throw stepError('Tải lại trang đích để cập nhật extension 5.0', 'config');
+    }
     if (step.attemptId && ['click', 'upload'].includes(step.action)) {
       await call('/attempt/prepare', { runId: job.runId, id: step.id, attemptId: step.attemptId, tabId: job.tabId, url: job.actionUrl }, job.client);
     }
@@ -234,7 +242,10 @@ async function attempt(job, step) {
       if (opened && opened.at >= started) job.tabId = opened.id;
       await waitForPage(job, step, started + 500);
     } else {
-      try { await pageMessage(job.tabId, { type: 'execute', step, runId: job.runId }, remaining); }
+      try {
+        const reply = await pageMessage(job.tabId, { type: 'execute', step, runId: job.runId }, remaining);
+        if (step.verifyText && !reply.textVerified) throw stepError('Thiếu xác nhận nội dung', 'text_mismatch', { dispatched: true });
+      }
       catch (error) {
         // A missing reply leaves dispatch unknown and must not trigger another upload.
         job.dispatched = error.dispatched ?? null;
@@ -253,7 +264,7 @@ async function attempt(job, step) {
   }
   if (step.completion?.state === 'appearedThenHidden') await waitForCompletion(job, step);
   await checkRunning(job, true);
-  return false;
+  return step.action === 'type' && step.verifyText === true;
 }
 
 // Retry only when it cannot cause a duplicate effect:
@@ -264,13 +275,14 @@ async function execute(job, step) {
   job.token = step.token;
   job.retryProofStep = step.requireRetryProof ? step : null;
   job.selectedFile = null;
+  job.publicationUrl = undefined;
   preflight(step);
   const { attempts: extra, delayMs } = retryConfig(step);
   for (let attempts = 1; ; attempts++) {
     try {
       await checkRunning(job, true);
       const confirmed = await attempt(job, step);
-      return { attempts, confirmed, stage: stageFor(step, confirmed), selectedFile: job.selectedFile };
+      return { attempts, confirmed, ...(job.publicationUrl && { publicationUrl: job.publicationUrl }), stage: stageFor(step, confirmed), selectedFile: job.selectedFile };
     } catch (error) {
       error = job.abortReason || error;
       const failure = classify(error, step, job.dispatched);
@@ -296,7 +308,7 @@ async function inspectAttempt(job, step) {
   if (step.reconcile?.url) return { observation: tab.url === step.reconcile.url ? 'satisfied' : 'unknown', evidence: tab.url, stage: step.completion?.stage };
   await waitForPage(job, { navigationTimeoutMs: step.timeoutMs || 10000, settleMs: 0 });
   const reply = await pageMessage(job.tabId, { type: 'inspectAttempt', step });
-  return { observation: reply.observation, evidence: reply.evidence, stage: step.completion?.stage };
+  return { observation: reply.observation, evidence: reply.evidence, publicationUrl: step.completion?.reelLink ? reply.evidence : undefined, stage: step.completion?.stage };
 }
 
 async function poll() {
@@ -324,7 +336,7 @@ async function poll() {
       try { await pageMessage(lastPick.tabId, { type: 'cancelPicker', id: lastPick.id }); } catch { /* The picked tab may have navigated. */ }
       lastPick = null;
     }
-    const next = await call('/next', { stepProtocol: 2, workerId }, client);
+    const next = await call('/next', { stepProtocol: 2, workerId, bridgeVersion: 5 }, client);
     if (next.errorPromptId && next.errorPromptId !== shownErrorPrompt) {
       const dashboards = await chrome.tabs.query({ url: base + '/*' });
       if (!dashboards.length) await chrome.windows.create({ url: base + '/', type: 'popup', focused: false, width: 920, height: 720 });
@@ -357,8 +369,8 @@ async function poll() {
     finally {
       job.finished = true;
       clearInterval(keepAlive);
-      if (next.step.action === 'upload' && job.tabId != null) {
-        chrome.tabs.sendMessage(job.tabId, { type: 'endWatch', token: next.step.token }, { frameId: 0 }).catch(() => {});
+      if (['upload', 'click'].includes(next.step.action) && job.tabId != null) {
+        chrome.tabs.sendMessage(job.tabId, { type: 'endWatch', token: next.step.token, review: result?.status === 'unverified' }, { frameId: 0 }).catch(() => {});
       }
     }
     const receipt = { ...result, runId: job.runId, id: next.step.id, token: next.step.token, attemptId: job.attemptId, tabId: job.tabId };

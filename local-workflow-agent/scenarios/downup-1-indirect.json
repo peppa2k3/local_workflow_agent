@@ -1,5 +1,5 @@
 {
-  "name": "Tải clip → upload Reels và điền tên phim (bản sao) (bản sao)",
+  "name": "Reels · Nhập mô tả sau hai lần bấm Tiếp",
   "variables": {
     "video_url": "https://youtu.be/Qg_yHCWCwpA?si=MjctI6KaurL2oVUZ",
     "thu_muc_tai": "D:\\Videos\\khoahoc",
@@ -10,7 +10,7 @@
   "steps": [
     {
       "action": "downloadVideo",
-      "label": "Tải clip và xác nhận file hoàn tất",
+      "label": "Chuẩn bị và kiểm tra video",
       "url": "{{video_url}}",
       "directory": "{{thu_muc_tai}}",
       "quality": 1080,
@@ -21,9 +21,10 @@
       "label": "Mở trang Reels",
       "url": "{{reels_url}}",
       "completion": {
-        "locatorType": "text",
+        "locatorType": "role",
         "locator": "Tạo thước phim",
-        "state": "visible"
+        "state": "enabled",
+        "role": "button"
       },
       "navigationTimeoutMs": 60000
     },
@@ -32,71 +33,88 @@
       "locatorType": "role",
       "role": "button",
       "locator": "Tạo thước phim",
-      "timeoutMs": 5000,
-      "label": "Click Tạo thước fim",
+      "timeoutMs": 20000,
+      "label": "Mở hộp thoại tạo thước phim",
       "completion": {
         "locatorType": "role",
         "role": "button",
         "locator": "Tải video lên cho Thước phim",
         "state": "enabled"
-      }
-    },
-    {
-      "action": "wait",
-      "ms": 5000,
-      "label": "Chờ 5s"
+      },
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop"
     },
     {
       "action": "upload",
-      "label": "Upload chính clip vừa tải",
+      "label": "Chọn video và kiểm tra bản nháp",
       "locatorType": "role",
       "locator": "Tải video lên cho Thước phim",
       "filePath": "{{download_file_path}}",
-      "timeoutMs": 30000,
+      "timeoutMs": 20000,
       "navigationTimeoutMs": 300000,
       "completion": {
         "locatorType": "role",
         "role": "button",
         "locator": "Tiếp",
-        "state": "enabled"
+        "state": "enabled",
+        "mediaScope": "dialog",
+        "allowPreview": true,
+        "timeoutMs": 300000
       },
-      "role": "button"
-    },
-    {
-      "action": "wait",
-      "ms": 5000,
-      "label": "Wait 5s for upload"
-    },
-    {
-      "action": "click",
-      "locatorType": "text",
       "role": "button",
-      "locator": "Tiếp",
-      "timeoutMs": 5000,
-      "label": "Click Tiếp 2",
-      "completion": {
-        "state": "visible",
-        "locatorType": "text"
-      }
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop",
+      "pageUrl": "{{reels_url}}",
+      "publicationDesc": "{{ten_phim}}"
     },
     {
       "action": "click",
       "locatorType": "role",
       "role": "button",
       "locator": "Tiếp",
-      "timeoutMs": 5000,
-      "label": "Click Tiếp 1",
+      "timeoutMs": 20000,
+      "label": "Chuyển bước và chờ Tiếp",
+      "completion": {
+        "locatorType": "role",
+        "role": "button",
+        "locator": "Tiếp",
+        "replacement": true,
+        "state": "enabled",
+        "timeoutMs": 90000
+      },
+      "bindMedia": true,
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop"
+    },
+    {
+      "action": "click",
+      "locatorType": "role",
+      "role": "button",
+      "locator": "Tiếp",
+      "timeoutMs": 20000,
+      "label": "Chờ nút Đăng trước khi nhập mô tả",
       "completion": {
         "locatorType": "role",
         "role": "button",
         "locator": "Đăng",
-        "state": "enabled"
-      }
-    },
-    {
-      "action": "wait",
-      "ms": 5000,
-      "label": "wait 5s"
+        "state": "enabled",
+        "timeoutMs": 90000
+      },
+      "bindMedia": true,
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop"
     },
     {
       "action": "type",
@@ -105,16 +123,39 @@
       "text": "{{ten_phim}}",
       "clear": true,
       "role": "presentation",
-      "index": 1,
-      "label": "nhap ten phim"
+      "label": "Nhập và kiểm tra mô tả",
+      "bindMedia": true,
+      "timeoutMs": 20000,
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop",
+      "verifyText": true
     },
     {
       "action": "click",
       "locatorType": "role",
       "role": "button",
       "locator": "Đăng",
-      "timeoutMs": 30000,
-      "label": "Đăng"
+      "timeoutMs": 180000,
+      "label": "Đăng một lần và xác nhận liên kết Reels",
+      "bindMedia": true,
+      "retry": {
+        "attempts": 2,
+        "delayMs": 800
+      },
+      "onError": "stop",
+      "sideEffect": "publish",
+      "uploadStep": 4,
+      "completion": {
+        "locatorType": "css",
+        "locator": "[role=\"alert\"] a[href*=\"/reel/\"], [role=\"status\"] a[href*=\"/reel/\"]",
+        "state": "visible",
+        "stage": "published",
+        "reelLink": true,
+        "timeoutMs": 120000
+      }
     }
   ],
   "profile": "Profile 3"

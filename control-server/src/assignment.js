@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { variables } = require('./video-library');
+const { variables, pendingRun } = require('./video-library');
 const c = require('../shared/remote-protocol');
 
 const { RESERVED, PENDING_RUN, createCommand } = require('./command-record');
@@ -47,13 +47,14 @@ function assignManual(store,owner,data,now) {
   const scenario = device.metadata.scenarios?.find(s=>s.name === data.scenario);
   if (!scenario?.assignment || !Object.keys(overrides(clip,scenario).variables).length)
     c.fail('Máy chưa cho phép giao kịch bản với biến phù hợp.',409);
-  if (clip.used || clip.job_ids.some(id=>PENDING_RUN.has(store.get('command',id)?.state)))
+  if (clip.used || pendingRun(store, clip))
     c.fail('Video đã dùng hoặc đang có job.',409);
   const profile = freeProfile(device,scenario,store.list('command',owner),now);
   if (!profile) c.fail('Máy đang offline, bận hoặc profile chưa sẵn sàng.',409);
   const payload = {profile:profile.directory,scenario:scenario.name,...overrides(clip,scenario)};
   const job = createCommand(randomUUID(),owner,device.id,'run',payload,now);
   job.videoRecord = clip.id;
+  job.requiresPublication = scenario.assignment.browser === true;
   job.scenarioId = scenario.assignment.id ?? scenario.name;
   store.put('command',job,owner);
   clip.job_ids.push(job.id);
@@ -81,13 +82,14 @@ function allocate(store, owner, now, pollingDevice) {
   for (const clip of store.list('video', owner)) {
     if (clip.used || clip.assignment_job || clip.next_attempt_at > now) continue;
     const linked = clip.job_ids.map(id => commands.get(id)).filter(Boolean);
-    const success = linked.find(job => job.state === 'succeeded' && !clip.ignored_successes?.includes(job.id));
+    const success = linked.find(job => job.state === 'succeeded' && validReceipt(job, job.result) && !clip.ignored_successes?.includes(job.id));
     if (success) {
       // Older library entries linked manual runs before commands carried a videoRecord.
       recordResult(store, { ...success, videoRecord: clip.id }, success.updated || success.created);
       continue;
     }
-    if (linked.some(job => PENDING_RUN.has(job.state))) continue;
+    if (linked.some(job => PENDING_RUN.has(job.state) ||
+        (job.state === 'succeeded' && !clip.ignored_successes?.includes(job.id)))) continue;
     const matches = routes.filter(r => r.scenario.assignment.topics.includes(clip.type_topic));
     if (!matches.length) continue;
     let available = false;
@@ -104,7 +106,7 @@ function allocate(store, owner, now, pollingDevice) {
       if (device.id !== pollingDevice) break;
       const payload = { profile: profile.directory, scenario: scenario.name, ...overrides(clip,scenario) };
       const job = { ...createCommand(randomUUID(), owner, device.id, 'run', payload, now),
-        videoRecord: clip.id, automatic: true, scenarioId, topic: clip.type_topic };
+        videoRecord: clip.id, automatic: true, requiresPublication: scenario.assignment.browser === true, scenarioId, topic: clip.type_topic };
       store.put('scenarioQuota',{...quota,id:quotaKey(owner,scenarioId),scenarioId,day,count:count+1},owner);
       store.put('command', job, owner);
       clip.assignment_job = job.id;
@@ -133,8 +135,27 @@ function canRedeliver(store, job, device) {
     (vars.thu_muc_tai === undefined || s.libraryTarget?.thu_muc_tai === vars.thu_muc_tai) && (vars.reels_url === undefined || s.libraryTarget?.reels_url === vars.reels_url);
 }
 
+// A delivery acknowledgement or a generic success is not evidence of publication.
+function validReceipt(job, result) {
+  const receipt = result?.receipt;
+  if (!receipt || receipt.runId !== job.id || !Number.isSafeInteger(receipt.total) ||
+      receipt.total < 1 || result.total !== receipt.total || result.index !== receipt.total ||
+      !Array.isArray(result.steps) || result.steps.length !== Math.min(receipt.total, 100) ||
+      result.steps.some(step => step?.state !== 'succeeded')) return false;
+  if (receipt.kind === 'local') {
+    return !job.requiresPublication && result.steps.length === receipt.total &&
+      result.steps.every(s => ['wait', 'downloadVideo', 'splitVideo', 'openFolder'].includes(s.action)) &&
+      result.steps.some(s => ['downloadVideo', 'splitVideo'].includes(s.action));
+  }
+  return receipt.kind === 'published' && Number.isInteger(receipt.number) &&
+    receipt.number > 0 && receipt.number <= receipt.total &&
+    (receipt.number > 100 || ['click', 'upload'].includes(result.steps[receipt.number - 1].action)) &&
+    typeof receipt.attemptId === 'string' && /^[0-9a-f-]{36}$/.test(receipt.attemptId) &&
+    typeof receipt.assetId === 'string' && /^[0-9a-f]{64}$/i.test(receipt.assetId);
+}
+
 function recordResult(store, job, now) {
-  if (!job.videoRecord || job.state !== 'succeeded') return;
+  if (!job.videoRecord || job.state !== 'succeeded' || !validReceipt(job, job.result)) return;
   const clip = store.get('video', job.videoRecord);
   if (!clip || clip.used || clip.owner !== job.owner || clip.ignored_successes?.includes(job.id)) return;
   clip.used = true;
@@ -145,4 +166,4 @@ function recordResult(store, job, now) {
   store.put('video', clip, job.owner);
 }
 
-module.exports = { setLimit, quotaDay, assignManual, settings, configure, allocate, canRedeliver, recordResult };
+module.exports = { validReceipt, setLimit, quotaDay, assignManual, settings, configure, allocate, canRedeliver, recordResult };

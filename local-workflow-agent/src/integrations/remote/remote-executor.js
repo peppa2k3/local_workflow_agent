@@ -3,6 +3,25 @@ const c = require('../../../shared/remote-protocol');
 const { clipTargets, isClip, isVideoName, listClips, prefix } = require('../../workflow/clip-library');
 const { assignmentConfig, scenarioProfile } = require('../../workflow/scenario-store');
 const { overrideVariables } = require('../../workflow/variables');
+const { needsReview } = require('../../workflow/attempt-policy');
+
+// Compute the receipt from the entire run, before the UI summary is truncated.
+function videoReceipt(run) {
+  const steps = run.steps || [];
+  if (run.state !== 'succeeded' || !steps.length || steps.length !== run.total ||
+      steps.some(s => s.state !== 'succeeded' || s.continued || s.verification === 'unverified')) return;
+  const receipt = { runId: run.runId, total: steps.length };
+  if (steps.every(s => ['wait', 'downloadVideo', 'splitVideo', 'openFolder'].includes(s.action)) &&
+      steps.some(s => ['downloadVideo', 'splitVideo'].includes(s.action))) return { ...receipt, kind: 'local' };
+  const published = steps.findLast(s => ['upload', 'click'].includes(s.action) &&
+    s.stage === 'published' && s.verification === 'confirmed' && s.attemptId);
+  if (!published) return;
+  const upload = published.action === 'upload' ? published : steps[published.upload_step - 1];
+  if (!upload?.website_confirmed || upload.upload?.state !== 'published' || !upload.asset_id) return;
+  return { ...receipt, kind: 'published', number: published.number, attemptId: published.attemptId,
+    assetId: upload.asset_id, publicationUrl: published.publicationUrl };
+}
+
 function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localTasks }) {
   const file = path.join(dataDir, 'remote-journal.json');
   const journal = c.readJson(file, {});
@@ -11,7 +30,7 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
     const summary = { number: step.number, state: step.state, action: step.action, label: String(step.label || '').slice(0, 120) };
     const decision = step.decisions?.findLast(d => d.kind === 'stepError');
     if (decision) {
-      const choice = decision.proceed === 'retry' ? 'Thử lại' : decision.proceed ? 'Sang bước kế tiếp' : 'Dừng';
+      const choice = decision.proceed === 'retry' ? (decision.recoveryMode === 'inspect' ? 'Đối soát' : 'Thử lại') : decision.proceed ? 'Sang bước kế tiếp' : 'Dừng';
       summary.recovery = String(decision.message).slice(0, 100) + ' · ' + choice + ' (' + decision.source + ')';
     }
     return summary;
@@ -19,6 +38,8 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
   function result(run) {
     const confirmation = run.state === 'running' && run.confirmation?.kind === 'download' ? run.confirmation : null;
     return { runId: run.runId, state: run.state, index: run.index, total: run.total, stoppedAtStep: run.stoppedAtStep,
+      receipt: videoReceipt(run),
+      needsReview: run.state !== 'running' && needsReview(run),
       steps: (run.steps || []).slice(0, 100).map(stepSummary),
       startedAt: run.startedAt, endedAt: run.endedAt,
       ...(confirmation && { confirmation: { id: confirmation.id, step: confirmation.step, name: confirmation.name, filePath: confirmation.filePath,
@@ -26,6 +47,7 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
       message: run.confirmation?.kind === 'stepError' ? '' : run.paused && !confirmation ? 'Tạm dừng vì trùng dữ liệu. Xác nhận tại dashboard local để tiếp tục hoặc dừng.' : ['failed', 'interrupted'].includes(run.state) ? 'Workflow failed/interrupted. See local history for details.' : '' };
   }
   function update(record, value) {
+    if (record.phase === 'started' && value.state !== 'running') record.phase = 'done';
     if (JSON.stringify(record.result) !== JSON.stringify(value)) { record.result = value; record.seq++; save(); }
   }
   async function execute(command, deviceId) {
@@ -110,6 +132,10 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
   function reports(deviceId) {
     for (const record of Object.values(journal)) {
       if (record.deviceId !== deviceId) continue;
+      if (record.phase === 'started' && record.result && record.result.state !== 'running') {
+        record.phase = 'done';
+        continue;
+      }
       if (['starting', 'started'].includes(record.phase)) {
         const run = record.type === 'run' && workflows.getRun(record.id);
         if (run) update(record, result(run));
@@ -126,7 +152,17 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
   }
   function acknowledge(ack) {
     let changed = false;
-    for (const item of ack || []) { const r = journal[item.id]; if (r && item.seq <= r.seq && item.seq > r.ack) { r.ack = item.seq; changed = true; } }
+    for (const item of ack || []) {
+      const r = journal[item.id];
+      if (!r || !Number.isSafeInteger(item.seq) || item.seq > r.seq || item.seq <= r.ack) continue;
+      r.ack = item.seq;
+      // Keep the UUID tombstone for deduplication even after dropping large payloads.
+      if (r.ack === r.seq && r.phase === 'done') {
+        r.payload = {};
+        r.result = { state: r.result.state };
+      }
+      changed = true;
+    }
     if (changed) save();
   }
   function confirmDownloads(decisions, deviceId) {
@@ -146,4 +182,4 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
   }
   return { execute, reports, acknowledge, confirmDownloads, stopOwned };
 }
-module.exports = { createRemoteExecutor };
+module.exports = { createRemoteExecutor, videoReceipt };

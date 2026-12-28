@@ -1,9 +1,14 @@
 export function RunScenarioForm() {
   return (
-    <div className="panel">
-      <h2>Chạy kịch bản</h2>
-      <p className="muted">Các kịch bản và biến bên dưới đã được máy local cho phép.</p>
-      <p><a href="/library">Mở kho video để chọn video và giao job →</a> · <a href="/scenarios-pool">Mở Scenario Pool →</a></p>
+    <div className="panel" id="dispatch">
+      <div className="section-heading">
+        <h2>Giao việc</h2>
+        <div className="links">
+          <a href="/library">Chọn video</a>
+          <a href="/scenarios-pool">Chọn kịch bản kho</a>
+          <button id="reset-draft" type="button">Đặt lại</button>
+        </div>
+      </div>
       <form id="run-form">
         <div className="two">
           <label>
@@ -13,12 +18,16 @@ export function RunScenarioForm() {
             Kịch bản<select id="run-scenario" required></select>
           </label>
         </div>
+        <div className="source-row" id="source-row" hidden>
+          <span id="source-video" role="status"></span>
+          <button type="button" id="remove-source">Bỏ video đã chọn</button>
+        </div>
         <div id="variables"></div>
-        <p id="source-video" role="status"></p><button type="button" id="remove-source" hidden>Bỏ video đã chọn</button>
-        <button id="run" className="primary" type="submit">
-          Chạy trên thiết bị
-        </button>
+        <p id="dispatch-warning" role="status"></p>
         <div className="schedule-controls">
+          <button id="run" className="primary" type="submit">
+            Chạy trên thiết bị
+          </button>
           <label>
             Ngày và giờ chạy
             <input id="schedule-at" type="datetime-local" step="60" />
