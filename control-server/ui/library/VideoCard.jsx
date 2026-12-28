@@ -1,5 +1,5 @@
 import { applyVideoAction } from './videoActions.js';
-﻿import { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 function duration(seconds) {
   return Number.isFinite(seconds) && seconds >= 0
@@ -46,7 +46,7 @@ function RecordDetails({ video: v }) {
   );
 }
 
-export function VideoCard({ video: v, selected, onSelect, onTag, onDispatch, target, api, refresh }) {
+export function VideoCard({ video: v, selected, onSelect, onTag, onDispatch, dispatchDisabled, canAssign, canCopy, target, api, refresh }) {
   const [busy, setBusy] = useState(false);
   const menu = useRef(null);
   async function perform(fn) {
@@ -66,9 +66,8 @@ export function VideoCard({ video: v, selected, onSelect, onTag, onDispatch, tar
     });
   }
   function request(route) {
-    const destination = target();
-    if (!destination.scenario) throw Error('Chọn máy và kịch bản đích.');
-    return api('/api/scanner/' + route, { record_id: v.id, ...destination });
+    if (!target.scenario) throw Error('Chọn máy và kịch bản đích.');
+    return api('/api/scanner/' + route, { record_id: v.id, ...target });
   }
   function change(remove) {
     if (remove && !confirm('Xóa video “' + v.title + '” khỏi kho?')) return;
@@ -105,7 +104,7 @@ export function VideoCard({ video: v, selected, onSelect, onTag, onDispatch, tar
             {v.title || v.video_url}
           </a>
         </h3>
-        <button disabled={v.used} onClick={onDispatch}>Chọn video để giao việc →</button><div className="video-tags">
+        <div className="video-tags">
           {v.tags.map((tag) => (
             <button key={tag} onClick={() => onTag(tag)}>
               {tag}
@@ -121,15 +120,24 @@ export function VideoCard({ video: v, selected, onSelect, onTag, onDispatch, tar
       </div>
       <span className="video-source">{v.source_name || '—'}</span>
       <div className="video-badges">
-        <span className={v.used ? 'used' : 'available'}>{v.used ? 'Đã dùng' : 'Chưa dùng'}</span>
+        <span className={v.used ? 'used' : v.pending_state ? 'pending' : 'available'}>
+          {v.used ? 'Đã dùng' : v.pending_state ? 'Đã giao' : 'Chưa dùng'}
+        </span>
+        {v.pending_device_id && (
+          <a href={'/devices?device=' + encodeURIComponent(v.pending_device_id) + '#history'}>
+            {['unknown', 'interrupted'].includes(v.pending_state) ? 'Kiểm tra kết quả' : 'Xem lịch sử'}
+          </a>
+        )}
         {v.similar_title && <span>Nghi trùng tiêu đề</span>}
       </div>
+      <button className="video-dispatch" disabled={busy || v.used || !!v.pending_state || dispatchDisabled}
+        onClick={onDispatch}>Chọn video để giao việc →</button>
       <details className="video-options" ref={menu}>
         <summary>Tùy chọn</summary>
         <div className="video-expanded">
           <div className="video-actions">
             <button
-              disabled={busy || v.used}
+              disabled={busy || v.used || !!v.pending_state || !canAssign}
               onClick={() =>
                 perform(async () => {
                   const job = await request('assign');
@@ -138,11 +146,11 @@ export function VideoCard({ video: v, selected, onSelect, onTag, onDispatch, tar
                 })
               }
             >
-              Giao job cho máy đã chọn
+              Giao job cho máy đã chọn · chạy ngay với profile rảnh
             </button>
             <button onClick={() => copy(() => v.video_url)}>Copy URL</button>
             <button onClick={() => copy(() => JSON.stringify(v, null, 2))}>Copy JSON bản ghi</button>
-            <button onClick={() => copy(async () => JSON.stringify(await request('variables'), null, 2))}>
+            <button disabled={!canCopy} onClick={() => copy(async () => JSON.stringify(await request('variables'), null, 2))}>
               Copy biến scenario
             </button>
             <button disabled={busy} onClick={() => change(false)}>

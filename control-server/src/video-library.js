@@ -146,18 +146,37 @@ function receive(store, device, data) {
     return reply;
   });
 }
+function pendingRun(store, record) {
+  for (let i = record.job_ids.length - 1; i >= 0; i--) {
+    const command = store.get('command', record.job_ids[i]);
+    if (command?.owner === record.owner && PENDING_RUN.has(command.state)) return command;
+  }
+}
+
 function linkRun(store, command) {
+  const { videoRecordId, clips } = command.payload;
   const url = command.payload.variables?.video_url;
+  if (videoRecordId) {
+    const selected = store.get('video', videoRecordId);
+    if (!selected || selected.owner !== command.owner || selected.video_url !== url)
+      c.fail('Video đã thay đổi hoặc không còn trong kho.', 409);
+  }
   if (command.type !== 'run' || typeof url !== 'string') return;
   let videoId;
   try { videoId = canonicalVideo(url); } catch { return; }
   const identity = store.get('videoIdentity', JSON.stringify([command.owner, 'youtube', videoId]));
+  if (videoRecordId && identity?.record_id !== videoRecordId)
+    c.fail('Không khớp bản ghi video trong kho.', 409);
   if (!identity) return;
+  // Per-step clips replace the download URL or upload file on the local agent.
+  // Do not credit a library video for a different file.
+  if (clips || Object.values(command.payload.variables).some(v => typeof v === 'string' && v.startsWith('clip:')))
+    c.fail('Không thể giao đồng thời video trong kho và clip local.', 409);
   const record = store.get('video', identity.record_id);
   // The same video can arrive through a copied URL without videoRecordId.
   // Resolve aliases before checking for an existing assignment in this transaction.
   if (!record || record.owner !== command.owner) c.fail('Không tìm thấy video trong kho.', 409);
-  if (record.used || record.job_ids.some(id => PENDING_RUN.has(store.get('command', id)?.state)))
+  if (record.used || pendingRun(store, record))
     c.fail('Video đã dùng hoặc đang có job.', 409);
   command.videoRecord = record.id;
   record.job_ids.push(command.id);
@@ -168,4 +187,4 @@ function variables(record, target) {
   return { variables: { video_url:record.video_url,thu_muc_tai:target.thu_muc_tai,reels_url:target.reels_url,
     ten_phim:'{{download_title}}',ten_file:'{{download_file_name}}' } };
 }
-module.exports = { editRecord, receive, variables, linkRun, tagsFor };
+module.exports = { editRecord, receive, variables, linkRun, pendingRun, tagsFor };

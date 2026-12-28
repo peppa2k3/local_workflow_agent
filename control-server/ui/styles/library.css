@@ -1,6 +1,5 @@
 .library-shell {
   width: min(1520px, 100%);
-  padding-inline: clamp(12px, 2.4vw, 36px);
   max-width: none;
   margin-inline: auto;
 }
@@ -12,16 +11,12 @@
   clip-path: inset(50%);
 }
 #library .panel {
-  margin-block: 18px;
-  padding: clamp(14px, 2vw, 30px);
   background: linear-gradient(125deg, #152737, #0e1c2d);
 }
 #library h2 {
   display: flex;
   gap: 12px;
   align-items: center;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--line);
 }
 #library h2::before {
   content: '\25B7' / '';
@@ -34,6 +29,13 @@
   color: var(--accent);
   line-height: 1;
   font-size: 14px;
+}
+#library details.panel > .panel {
+  margin: 8px 0 0;
+  padding: 8px 0;
+  border: none;
+  box-shadow: none;
+  background: transparent;
 }
 #library .panel:first-child h2::before {
   content: '';
@@ -53,13 +55,13 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 8px;
 }
 #assignment label,
 .library-tools label {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   margin: 0;
 }
 #assignment button,
@@ -100,16 +102,17 @@
 }
 .library-filters {
   display: grid;
-  grid-template-columns: 2fr repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: var(--gap) 0;
 }
 .library-filters label {
-  min-width: 0;
+  margin: 0;
 }
 .library-tools {
-  border-block: 1px solid var(--line);
-  padding-block: 12px;
-  margin-block: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #1a3044;
 }
 .library-tools .video-toolbar {
   margin-block: 0;
@@ -120,17 +123,13 @@
 .library-selection {
   display: flex;
   align-items: center;
-  gap: 22px;
-  padding: 12px 16px;
-  margin-top: 18px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #1a3044;
+  gap: 6px 14px;
+  min-width: 0;
 }
 .library-selection label {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   margin: 0;
   font-weight: 600;
   white-space: nowrap;
@@ -154,7 +153,7 @@
 }
 #bulkMenu > summary {
   list-style: none;
-  padding: 9px 14px;
+  padding: 6px 10px;
   border: 1px solid #2fae9d;
   border-radius: 9px;
   background: #164e49;
@@ -190,7 +189,7 @@
   white-space: nowrap;
 }
 .library-tools .video-toolbar select {
-  width: 120px;
+  width: 68px;
 }
 
 .video-pages,
@@ -202,7 +201,7 @@
   gap: 8px;
 }
 .video-pages {
-  margin-top: 24px;
+  margin-top: 12px;
 }
 .video-pages #page {
   margin-right: auto;
@@ -235,10 +234,25 @@
 @media (max-width: 560px) {
   #assignment label {
     white-space: normal;
+    flex-wrap: wrap;
   }
+  #assignment input[type='number'] { flex-shrink: 0; }
+  #assignment { gap: 6px; }
+  #quotaStatus { overflow-wrap: anywhere; }
   .library-filters {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+    gap: 6px;
+  }
+  .library-tools, .library-tools label {
+    font-size: 13px;
+  }
+  .library-tools > .video-toolbar {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .library-selection {
+    width: 100%;
+    gap: 6px 10px;
+    justify-content: space-between;
   }
   #assignment button,
   .library-tools > .video-toolbar {

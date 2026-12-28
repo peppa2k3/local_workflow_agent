@@ -1,4 +1,4 @@
-import { saveDraft } from '../shared/handoff.js';
+import { readDraft, retarget, openDispatch } from '../shared/handoff.js';
 import { ScenarioEditor } from './ScenarioEditor';
 import { useEffect, useRef, useState } from 'react';
 
@@ -10,6 +10,11 @@ export function ScenarioPool({ api, email }) {
   const [targets, setTargets] = useState({}), [variables, setVariables] = useState('{}');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const intent = useRef(null);
+  const [sent, setSent] = useState([]);
+  function dispatch(item) {
+    const pool = { id: item.id, revision: item.revision, name: item.name };
+    openDispatch(email, retarget(readDraft(email), { scenario: 'pool-' + item.id, pool }));
+  }
   const [scheduledAt, setScheduledAt] = useState('');
   const [tab, setTab] = useState('library'), [query, setQuery] = useState('');
   const dirty = name !== (current?.name || '') || document !== (current ? JSON.stringify(current.document, null, 2) : sample);
@@ -26,6 +31,7 @@ export function ScenarioPool({ api, email }) {
   function choose(item) {
     setCurrent(item); setName(item?.name || '');
     setDocument(item ? JSON.stringify(item.document, null, 2) : sample);
+    setTargets({}); setSent([]);
     setScheduledAt(''); setVariables('{}'); intent.current = null; setMessage('');
   }
   async function action(fn) {
@@ -33,15 +39,39 @@ export function ScenarioPool({ api, email }) {
     try { await fn(); } catch (e) { setMessage(e.message); } finally { setBusy(false); }
   }
   return <section className="panel" id="scenarios-pool" aria-labelledby="pool-title">
-    <h2 id="pool-title">Scenarios pool · Kho kịch bản dùng chung</h2>
-    <a href="/devices?draft=1">Quay về giao việc</a>
+    <div className="section-heading">
+      <h2 id="pool-title">Kho kịch bản dùng chung</h2>
+      <a href="/devices?draft=1">Quay về giao việc</a>
+    </div>
     <p className="muted">Kho của tài khoản này dùng chung cho các máy đã ghép nối. Tại Remote trên local, bật quyền nhận kịch bản server và cấp quyền profile trước khi chạy.</p>
     <div className="pool-stats"><div><strong>{items.length}</strong>Kịch bản</div><div><strong>{devices.filter(d => d.online).length}/{devices.length}</strong>Local online</div><div><strong>{devices.filter(d => d.online && !d.revoked && d.metadata.allowScenarioPool && d.metadata.profiles?.length).length}</strong>Sẵn sàng chạy</div></div>
     <nav className="pool-tabs" aria-label="Chức năng kho">{[['library','Kho kịch bản'],['editor','Chỉnh sửa'],['dispatch','Gửi chạy']].map(([key,label]) => <button key={key} aria-current={tab === key ? 'page' : undefined} onClick={() => navigate(key)}>{label}</button>)}</nav>
     <fieldset disabled={busy}>
     {tab === 'library' && <section><div className="pool-actions"><input aria-label="Tìm kịch bản" placeholder="Tìm tên hoặc ID…" value={query} onChange={e => setQuery(e.target.value)} /><button className="primary" onClick={() => { choose(null); setTab('editor'); }}>Tạo mới</button><button onClick={() => action(load)}>Làm mới</button></div>
     {!items.length && <p>Kho chưa có kịch bản. Tạo mới hoặc nhập JSON để bắt đầu.</p>}
-    {items.filter(i => (i.name + i.id).toLowerCase().includes(query.toLowerCase())).map(i => <article className="pool-item" key={i.id}><h3>{i.name}</h3><p className="muted">{i.id} · v{i.revision} · {i.document.steps.length} bước</p><div className="pool-actions"><button onClick={() => { choose(i); setTab('editor'); }}>Chỉnh sửa</button><button onClick={() => action(async () => { await navigator.clipboard.writeText(JSON.stringify(i.document,null,2)); setMessage('Đã copy JSON.'); })}>Copy JSON</button><button onClick={() => { choose(null); setName(i.name + ' (bản sao)'); setDocument(JSON.stringify(i.document,null,2)); setTab('editor'); }}>Clone kịch bản</button><button className="primary" onClick={() => { saveDraft(email,{ pool:{id:i.id,revision:i.revision}, scenario:'pool-'+i.id, fields:{}, clips:{} }); location.assign('/devices?draft=1'); }}>Giao cho thiết bị</button><button onClick={() => { choose(i); setTab('dispatch'); }}>Gửi nhiều máy</button></div></article>)}</section>}
+    {items.filter(i => (i.name + i.id).toLowerCase().includes(query.toLowerCase())).map(i => (
+      <article className="pool-item" key={i.id}>
+        <div>
+          <h3>{i.name}</h3>
+          <p className="muted">v{i.revision} · {i.document.steps.length} bước · {i.id}</p>
+        </div>
+        <div className="pool-actions">
+          <button className="primary" onClick={() => dispatch(i)}>Giao cho thiết bị</button>
+          <button onClick={() => { choose(i); setTab('dispatch'); }}>Gửi nhiều máy</button>
+          <button onClick={() => { choose(i); setTab('editor'); }}>Chỉnh sửa</button>
+          <button onClick={() => action(async () => {
+            await navigator.clipboard.writeText(JSON.stringify(i.document, null, 2));
+            setMessage('Đã copy JSON.');
+          })}>Copy JSON</button>
+          <button onClick={() => {
+            choose(null);
+            setName(i.name + ' (bản sao)');
+            setDocument(JSON.stringify(i.document, null, 2));
+            setTab('editor');
+          }}>Clone kịch bản</button>
+        </div>
+      </article>
+    ))}</section>}
     <section hidden={tab !== 'editor'}>
       <div className="two">
         <label>Kịch bản đã lưu<select value={current?.id || ''} onChange={e => { if (dirty && !window.confirm('Bỏ thay đổi chưa lưu?')) return; choose(items.find(i => i.id === e.target.value)); }}>
@@ -62,16 +92,21 @@ export function ScenarioPool({ api, email }) {
         const result = await api('/api/scenarios-pool', { action: 'save', id: current?.id, revision: current?.revision, name, document: parseDocument() });
         choose(result.scenario); await load(); setMessage('Đã lưu kịch bản trên server.');
       })}>Lưu vào kho server</button>{' '}
+      {current && <button disabled={dirty} onClick={() => dispatch(current)}>Giao cho thiết bị</button>}
       <button type="button" onClick={() => action(load)}>Tải lại danh sách / thiết bị</button>{' '}
       {current && <button type="button" className="danger" onClick={() => action(async () => {
         if (!window.confirm('Xóa kịch bản khỏi kho server? Các lệnh đã gửi vẫn giữ bản chụp.')) return;
         await api('/api/scenarios-pool', { action: 'delete', id: current.id, revision: current.revision });
         choose(null); setTab('library'); await load();
       })}>Xóa khỏi kho</button>}</div>
-      </section><section hidden={tab !== 'dispatch'}><h3>Gửi chạy trên local</h3><p>{current ? current.name + " · v" + current.revision : "Chọn kịch bản từ tab Kho kịch bản trước khi gửi."}</p><a href="/devices">Xem tiến độ và lịch sử điều khiển →</a>
+      </section><section hidden={tab !== 'dispatch'}><h3>Gửi chạy trên local</h3><p>{current ? current.name + " · v" + current.revision : "Chọn kịch bản từ tab Kho kịch bản trước khi gửi."}</p>
       <p className="muted">Chạy phiên bản đã lưu. Profile chọn bên dưới thay thế profile trong JSON. Đường dẫn file phải tồn tại trên máy đích. Tiến độ và nút dừng nằm trong Lịch sử điều khiển của từng thiết bị.</p>
-      <button onClick={() => { setTargets(Object.fromEntries(devices.filter(d => d.online && !d.revoked && d.metadata.allowScenarioPool && d.metadata.profiles?.length).map(d => [d.id, d.metadata.profiles[0].directory]))); intent.current = null; }}>Chọn tất cả máy đủ điều kiện</button>
-      {devices.map(d => <label key={d.id}><span><input type="checkbox" aria-label={'Chọn ' + d.name} checked={!!targets[d.id]} disabled={!d.online || d.revoked || !d.metadata.allowScenarioPool || !d.metadata.profiles?.length} onChange={e => { setTargets({ ...targets, [d.id]: e.target.checked ? d.metadata.profiles[0].directory : '' }); intent.current = null; }} /> {d.name} · {d.online ? 'Online' : 'Offline'}{!d.metadata.allowScenarioPool && ' · chưa bật quyền kho server'}{d.revoked && ' · đã thu hồi'}{!d.metadata.profiles?.length && ' · chưa cấp quyền profile'}</span>
+      <button onClick={() => {
+        setTargets(Object.fromEntries(devices.filter(d => d.online && !d.revoked && d.metadata.allowScenarioPool && d.metadata.profiles?.length)
+          .map(d => [d.id, targets[d.id] || d.metadata.profiles[0].directory])));
+        intent.current = null;
+      }}>Chọn tất cả máy đủ điều kiện</button>
+      {devices.map(d => <label className="pool-target" key={d.id}><span><input type="checkbox" aria-label={'Chọn ' + d.name} checked={!!targets[d.id]} disabled={!d.online || d.revoked || !d.metadata.allowScenarioPool || !d.metadata.profiles?.length} onChange={e => { setTargets({ ...targets, [d.id]: e.target.checked ? d.metadata.profiles[0].directory : '' }); intent.current = null; }} /> {d.name} · {d.online ? 'Online' : 'Offline'}{!d.metadata.allowScenarioPool && ' · chưa bật quyền kho server'}{d.revoked && ' · đã thu hồi'}{!d.metadata.profiles?.length && ' · chưa cấp quyền profile'}</span>
         <select value={targets[d.id] || ''} disabled={!d.online || d.revoked || !d.metadata.allowScenarioPool} onChange={e => {
           setTargets({ ...targets, [d.id]: e.target.value }); intent.current = null;
         }}><option value="">Không gửi tới máy này</option>
@@ -85,15 +120,31 @@ export function ScenarioPool({ api, email }) {
         const overrides = JSON.parse(variables);
         if (!overrides || Array.isArray(overrides) || typeof overrides !== 'object' || Object.entries(overrides).some(([k,v]) => !Object.hasOwn(current.document.variables || {},k) || !['string','number','boolean'].includes(typeof v))) throw Error('Biến phải là object với key đã khai báo và giá trị chuỗi, số hoặc boolean.');
         const selected = Object.entries(targets).filter(([, profile]) => profile);
+        if (selected.some(([id, profile]) => !devices.some(d => d.id === id && d.online && !d.revoked &&
+          d.metadata.allowScenarioPool && d.metadata.profiles?.some(p => p.directory === profile))))
+          throw Error('Máy hoặc quyền profile đã thay đổi. Chọn lại máy đích.');
         if (!selected.length) throw Error('Chọn ít nhất một máy và profile.');
         if (!intent.current && !window.confirm('Gửi phiên bản đã lưu đến ' + selected.length + ' máy?')) return;
         intent.current ||= selected.map(([deviceId, profile]) => ({ requestId: crypto.randomUUID(), type: 'run', deviceId, profile,
           ...(time !== undefined && { scheduledAt: time }), scenario: 'pool-' + current.id, poolId: current.id, poolRevision: current.revision, variables: overrides }));
-        const results = await Promise.allSettled(intent.current.map(payload => api('/api/commands', payload)));
-        const failures = results.flatMap((r, index) => r.status === 'rejected' ? [`${devices.find(d => d.id === intent.current[index].deviceId)?.name}: ${r.reason.message}`] : []);
-        setMessage(`Đã gửi ${results.length - failures.length}/${results.length} máy.${failures.length ? ' ' + failures.join('; ') + '. Bấm gửi lại để thử các máy lỗi.' : ''}`);
-        if (!failures.length) intent.current = null;
+        const batch = intent.current;
+        const results = await Promise.allSettled(batch.map(payload => api('/api/commands', payload)));
+        const failed = batch.filter((_, index) => results[index].status === 'rejected');
+        const succeeded = batch.filter((_, index) => results[index].status === 'fulfilled');
+        const errors = results.flatMap((r, index) => r.status === 'rejected'
+          ? [devices.find(d => d.id === batch[index].deviceId)?.name + ' – ' + r.reason.message] : []);
+        setSent(old => [...new Set([...old, ...succeeded.map(item => item.deviceId)])]);
+        // Keep the original request IDs after a lost response. Exclude successful
+        // machines even if the operator then edits the remaining selection.
+        intent.current = failed.length ? failed : null;
+        if (failed.length) setTargets(Object.fromEntries(failed.map(item => [item.deviceId, item.profile])));
+        setMessage('Đã gửi ' + succeeded.length + '/' + batch.length + ' máy.' +
+          (errors.length ? ' ' + errors.join(' · ') + '. Chỉ các máy lỗi còn được chọn để thử lại.' : ''));
       })}>Gửi kịch bản đã lưu đến các local đã chọn ({Object.values(targets).filter(Boolean).length})</button>
+      {sent.length > 0 && <nav className="pool-actions" aria-label="Lịch sử các máy đã nhận lệnh">
+        {devices.filter(d => sent.includes(d.id)).map(d =>
+          <a key={d.id} href={'/devices?device=' + encodeURIComponent(d.id) + '#history'}>Lịch sử · {d.name}</a>)}
+      </nav>}
     </section></fieldset>
     <p role="status">{busy ? 'Đang xử lý…' : message}</p>
   </section>;
