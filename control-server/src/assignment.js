@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { variables } = require('./video-library');
+const { variables, pendingRun } = require('./video-library');
 const c = require('../shared/remote-protocol');
 
 const { RESERVED, PENDING_RUN, createCommand } = require('./command-record');
@@ -47,7 +47,7 @@ function assignManual(store,owner,data,now) {
   const scenario = device.metadata.scenarios?.find(s=>s.name === data.scenario);
   if (!scenario?.assignment || !Object.keys(overrides(clip,scenario).variables).length)
     c.fail('Máy chưa cho phép giao kịch bản với biến phù hợp.',409);
-  if (clip.used || clip.job_ids.some(id=>PENDING_RUN.has(store.get('command',id)?.state)))
+  if (clip.used || pendingRun(store, clip))
     c.fail('Video đã dùng hoặc đang có job.',409);
   const profile = freeProfile(device,scenario,store.list('command',owner),now);
   if (!profile) c.fail('Máy đang offline, bận hoặc profile chưa sẵn sàng.',409);
