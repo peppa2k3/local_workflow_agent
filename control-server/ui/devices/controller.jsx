@@ -381,9 +381,10 @@ export function start() {
       (d.metadata.profiles || [])
         .map(
           (p) =>
-            `${p.name}: ${p.extensionConnected ? 'extension đã kết nối' : 'extension offline'}${p.running ? ' · đang có tác vụ' : ''}`,
+            `${p.name}: ${p.extensionConnected ? 'extension đã kết nối' + (p.bridgeVersion ? ' (bridge v' + p.bridgeVersion + ')' : ' (chưa báo phiên bản)') : 'extension offline'}${p.running ? ' · đang có tác vụ' : ''}`,
         )
         .join(' | ') || 'Máy chưa cấp quyền profile/kịch bản. Thiết lập tại trang Remote của máy local.';
+    $('profiles').textContent = `Agent ${d.metadata.agentVersion || 'chưa báo phiên bản'} · ` + $('profiles').textContent;
     renderLocalTasks(d, { $, when, submit, message, api, refresh });
     $('revoke').disabled = d.revoked;
     $('remove-device').hidden = d.online;

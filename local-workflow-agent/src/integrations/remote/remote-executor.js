@@ -5,6 +5,51 @@ const { assignmentConfig, scenarioProfile } = require('../../workflow/scenario-s
 const { overrideVariables } = require('../../workflow/variables');
 const { needsReview } = require('../../workflow/attempt-policy');
 
+// Never send raw validation exceptions (paths, variable values and credentials can
+// appear in them). Report the exact phase and a fixed, actionable description.
+const REJECTIONS = {
+  expired: 'Lệnh đã hết hạn trước khi máy local xử lý. Gửi lại nếu chưa có lượt chạy.',
+  policy: 'Quyền local đã thay đổi. Kiểm tra profile và kịch bản tại Remote trên máy local.',
+  pool: 'Bản kịch bản kho không hợp lệ hoặc không tương thích. Chọn lại phiên bản.',
+  scenario: 'Không đọc được kịch bản local. Kiểm tra file JSON và tải lại danh sách.',
+  variables: 'Biến ghi đè không được cấp quyền hoặc không còn trong kịch bản. Kiểm tra biến.',
+  assignment: 'Cấu hình profile/topic/thư mục giao việc đã thay đổi. Tải lại thiết bị.',
+  clips: 'Clip hoặc thư mục lưu đã thay đổi, hoặc quyền chọn clip bị thiếu. Chọn clip lại.',
+  start: 'Kịch bản không hợp lệ ở bước chuẩn bị. Kiểm tra bước, biến và file nguồn trong lịch sử local.',
+  busy: 'Profile đang chạy kịch bản khác. Chờ hoàn tất hoặc dừng đúng lượt chạy.',
+  profile: 'Profile Chrome không còn tồn tại. Chọn lại profile trên máy local.',
+  upload_source: 'File upload nguồn không tồn tại hoặc chưa sẵn sàng. Kiểm tra file local.',
+  publication_guard: 'Kịch bản đăng thiếu điều kiện xác nhận hoặc cho phép bỏ qua lỗi. Cần cập nhật kịch bản.',
+  manage: 'Tác vụ hoặc lịch local đã thay đổi. Tải lại trạng thái.',
+  stop: 'Không dừng được lượt chạy này. Kiểm tra đúng thiết bị và ID lượt chạy.',
+  unsupported: 'Loại lệnh không được hỗ trợ. Kiểm tra phiên bản agent.'
+};
+function rejection(phase, error) {
+  if (phase === 'start') {
+    if (error?.message === 'Stop this profile before starting another scenario') phase = 'busy';
+    else if (error?.message === 'Unknown Chrome profile') phase = 'profile';
+    else if (error?.type === 'upload_source') phase = 'upload_source';
+    else if (/Không cho phép bỏ qua lỗi trong luồng đăng|cần điều kiện xác nhận trước khi chạy kịch bản đăng|Bước Đăng cần completion/.test(error?.message || '')) phase = 'publication_guard';
+  }
+  return { state: 'rejected', message: REJECTIONS[phase] || REJECTIONS.unsupported };
+}
+const STEP_DIAGNOSTICS = {
+  element_not_found: 'Không tìm thấy phần tử; kiểm tra locator và trang hiện tại.',
+  element_not_actionable: 'Phần tử chưa thể thao tác; kiểm tra overlay hoặc trạng thái tải.',
+  target_changed: 'Phần tử đã thay đổi trước khi thao tác.',
+  completion_timeout: 'Hết giờ chờ điều kiện xác nhận; chưa đủ bằng chứng hoàn thành.',
+  completion_unverified: 'Thiếu bằng chứng hoàn thành.',
+  navigation_timeout: 'Hết giờ chờ chuyển trang.',
+  page_unresponsive: 'Trang không phản hồi.',
+  page_busy: 'Trang đang bận.',
+  text_mismatch: 'Nội dung nhập không khớp.',
+  upload_source: 'File upload nguồn chưa sẵn sàng.',
+  upload_rejected: 'Website từ chối upload.',
+  agent_timeout: 'Agent hết giờ chờ kết quả extension.',
+  step_timeout: 'Bước đã vượt giới hạn thời gian.',
+  run_timeout: 'Lượt chạy đã vượt giới hạn thời gian.'
+};
+
 // Compute the receipt from the entire run, before the UI summary is truncated.
 function videoReceipt(run) {
   const steps = run.steps || [];
@@ -28,10 +73,13 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
   const save = () => c.atomicJson(file, journal);
   function stepSummary(step) {
     const summary = { number: step.number, state: step.state, action: step.action, label: String(step.label || '').slice(0, 120) };
+    const errorType = step.error_type;
+    if (Object.hasOwn(STEP_DIAGNOSTICS, errorType)) summary.diagnostic = STEP_DIAGNOSTICS[errorType];
+    if (['confirmed', 'unverified', 'failed'].includes(step.verification)) summary.verification = step.verification;
     const decision = step.decisions?.findLast(d => d.kind === 'stepError');
     if (decision) {
       const choice = decision.proceed === 'retry' ? (decision.recoveryMode === 'inspect' ? 'Đối soát' : 'Thử lại') : decision.proceed ? 'Sang bước kế tiếp' : 'Dừng';
-      summary.recovery = String(decision.message).slice(0, 100) + ' · ' + choice + ' (' + decision.source + ')';
+      summary.recovery = choice + ' (' + (['remote', 'local', 'timeout'].includes(decision.source) ? decision.source : 'agent') + ')';
     }
     return summary;
   }
@@ -59,21 +107,27 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
     }
     const record = { id: command.id, deviceId, type: command.type, payload: command.payload, seq: 0, ack: 0, phase: 'starting', result: null };
     journal[record.id] = record; save(); // Must reach durable storage before calling the engine.
+    let phase = 'expired';
     try {
       if (!Number.isFinite(command.expires) || Date.now() > command.expires) c.fail('Command expired before execution');
       if (command.type === 'run') {
+        phase = 'policy';
         const p = command.payload, policy = getPolicy();
         if (!policy.profiles.includes(p.profile) || (p.pool ? policy.allowScenarioPool !== true : !policy.scenarios.includes(p.scenario))) c.fail('Local policy no longer permits this command');
+        phase = 'pool';
         if (p.pool && (p.scenario !== 'pool-' + c.uuid(p.pool.id) || !Number.isSafeInteger(p.pool.revision) || p.pool.revision < 1 ||
             !c.object(p.pool.document) || Buffer.byteLength(JSON.stringify(p.pool.document)) > 48000)) c.fail('Invalid pool scenario');
+        phase = p.pool ? 'pool' : 'scenario';
         const scenario = p.pool ? structuredClone(p.pool.document) : scenarios.load(p.scenario);
         if (p.pool) {
           // A shared document cannot choose a different machine's Chrome profile.
           scenario.profile = p.profile;
           scenarios.prepare(overrideVariables(scenario, p.variables));
         }
+        phase = 'variables';
         if (!c.object(p.variables) || Object.entries(p.variables).some(([k, v]) => !(p.pool ? Object.hasOwn(scenario.variables || {}, k) : policy.variables[p.scenario]?.includes(k))
           || !Object.hasOwn(scenario.variables || {}, k) || !['string', 'number', 'boolean'].includes(typeof v))) c.fail('Variable override not allowed');
+        phase = 'assignment';
         if (command.assignmentScenarioId || command.assignmentTopic !== undefined) {
           const config = assignmentConfig(scenario);
           if ((command.assignmentScenarioId && command.assignmentScenarioId !== (scenario.scenario_id ?? p.scenario)) || (command.assignmentTopic !== undefined && !config.topics.includes(command.assignmentTopic)) || scenarioProfile(scenario, p.profile) !== p.profile ||
@@ -81,6 +135,7 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
               (p.variables.reels_url !== undefined && p.variables.reels_url !== scenario.variables.reels_url))
             c.fail('Local assignment configuration changed');
         }
+        phase = 'clips';
         const clips = p.clips ?? {};
         if (!c.object(clips) || Object.keys(clips).length > 30) c.fail('Invalid clip selections');
         const clipVariables = Object.keys(p.variables).filter(name => isClip(p.variables[name]));
@@ -98,9 +153,11 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
             scenario.steps[target.index][target.action === 'downloadVideo' ? 'url' : 'filePath'] = prefix + name;
           }
         }
+        phase = 'start';
         const run = workflows.start(p.profile, scenario, '', p.scenario, p.variables, undefined, record.id, true);
         record.phase = 'started'; update(record, result(run));
       } else if (command.type === 'browseClips') {
+        phase = 'clips';
         const { scenario, target, query } = command.payload, policy = getPolicy();
         if (!policy.scenarios.includes(scenario) || !policy.clipScenarios?.includes(scenario)) c.fail('Local policy does not permit clip browsing');
         const folder = clipTargets(scenarios.load(scenario)).find(item => item.id === target)?.directory;
@@ -108,9 +165,11 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
         const clips = await listClips(folder, query);
         record.phase = 'done'; update(record, { state: 'succeeded', clips });
       } else if (command.type === 'manageLocalTask' && localTasks) {
+        phase = 'manage';
         localTasks.manage(command.payload, getPolicy());
         record.phase = 'done'; update(record, { state: 'succeeded' });
       } else if (command.type === 'stop') {
+        phase = 'stop';
         const targetId = c.uuid(command.payload.runId), target = journal[targetId];
         if (target && target.deviceId !== deviceId) c.fail('Cannot stop a run from a different pairing');
         if (target?.type === 'run') {
@@ -120,12 +179,10 @@ function createRemoteExecutor({ dataDir, workflows, scenarios, getPolicy, localT
           journal[targetId] = { id: targetId, deviceId, type: 'run', phase: 'cancelled', payload: {}, seq: 1, ack: 0, result: { state: 'cancelled', message: 'Cancelled before local delivery' } };
         }
         record.phase = 'done'; update(record, { state: 'succeeded' });
-      } else c.fail('Unsupported command');
-    } catch {
+      } else { phase = 'unsupported'; c.fail('Unsupported command'); }
+    } catch (error) {
       const run = command.type === 'run' && workflows.getRun(record.id);
-      record.phase = 'done'; update(record, run ? result(run) : { state: 'rejected', message: command.type === 'browseClips'
-        ? 'Không đọc được thư mục clip. Kiểm tra thư mục và quyền chọn clip trên máy local.'
-        : 'Local validation failed; inspect the local dashboard and policy.' });
+      record.phase = 'done'; update(record, run ? result(run) : rejection(phase, error));
     }
     save();
   }

@@ -12,3 +12,9 @@
 | Tài liệu | Gộp kiến trúc/module/remote vào [README](../README.md); bỏ bản trùng và lịch sử dài. |
 
 Lệnh vận hành: [README](../README.md). Hợp đồng bảo trì: [PROJECT_CONTEXT](PROJECT_CONTEXT.md). Công việc chi tiết: `prompts/processing/`, `prompts/completed/` tại gốc repo.
+
+## Chẩn đoán remote v5
+
+- Webserver hiển thị phiên bản agent và phiên bản giao thức extension thực tế theo profile (máy cũ có thể chưa báo phiên bản).
+- Lệnh bị từ chối trước khi chạy báo đúng nhóm lỗi: quyền, bản kịch bản, biến, giao việc, clip hoặc chuẩn bị workflow. Bước thiếu bằng chứng hiện lý do cố định thay vì gửi ngoại lệ/đường dẫn riêng tư từ máy local.
+- Nếu server mới nhưng extension cũ, cập nhật và reload extension, rồi làm mới tab đích. Không tự chạy lại khi bước đăng chưa xác minh.

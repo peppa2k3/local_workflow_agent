@@ -10,6 +10,7 @@ function createBrowserDispatch({ scenarios, session, fail, pauseStep, persist })
     if (s.clientId && s.clientId !== body.clientId && (s.running || Date.now() - s.lastContact < 10000)) {
       throw new Error('Another extension is connected as this profile. Check Extension options in both profiles.');
     }
+    if (s.clientId !== body.clientId) s.bridgeVersion = null;
     s.clientId = body.clientId; s.lastContact = Date.now();
     return s;
   }
@@ -30,6 +31,7 @@ function createBrowserDispatch({ scenarios, session, fail, pauseStep, persist })
     persist(s);
   }
   function next(s, protocol, workerId, bridgeVersion) {
+    s.bridgeVersion = Number.isInteger(bridgeVersion) && bridgeVersion > 0 && bridgeVersion <= 1000 ? bridgeVersion : null;
     const answer = { running: s.running, paused: Boolean(s.confirmation), runId: s.runId, step: null, tabId: s.tabId };
     if (s.confirmation?.kind === 'stepError') answer.errorPromptId = s.confirmation.id;
     const managed = protocol === 2 && typeof workerId === 'string' && workerId.length > 0;
