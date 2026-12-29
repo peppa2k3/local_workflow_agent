@@ -103,7 +103,11 @@ const {chromium} = require('playwright');
     // against a temporary profile. No external account or source media is used.
     for (const kind of ['direct', 'indirect']) {
       const name = 'downup-1-' + kind, indirect = kind === 'indirect';
-      const sample = JSON.parse(fs.readFileSync(path.join(root, 'local-workflow-agent/scenarios', name + '.json'), 'utf8'));
+      // Use actual legacy shape (the source of the production validation failure).
+      const oldName = indirect ? 'downup-khoahocgia' : 'downup-giangloi';
+      const sample = JSON.parse(fs.readFileSync(path.join(root, 'local-workflow-agent/scenarios', oldName + '.json'), 'utf8'));
+      sample.steps = sample.steps.filter(step => step.action !== 'closeTab'); // inspect fixture after publish
+      const uploadLabel = sample.steps.find(step => step.action === 'upload').locator;
       const reels = 'http://fixture.test/reels-' + kind;
       const title = 'Thử mô tả ' + kind;
       const filename = title + '.mp4';
@@ -112,7 +116,7 @@ const {chromium} = require('playwright');
       Object.assign(sample.variables, { video_url: 'clip:' + filename, thu_muc_tai: temp, reels_url: reels });
       sample.profile = 'Profile 2';
       fs.writeFileSync(path.join(scenarios, name + '.json'), JSON.stringify(sample));
-      await context.route(reels, route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture(indirect) }));
+      await context.route(reels, route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture(indirect, uploadLabel) }));
       let result = await api('/api/v1/runs', { scenario: name, profile: sample.profile, timeoutMs: 60000 });
       for (let i = 0; i < 250 && result.running && !result.paused; i++) {
         await new Promise(resolve => setTimeout(resolve, 250));

@@ -9,15 +9,15 @@ const { validReceipt } = require('../../control-server/src/assignment');
 
 // The page replaces its footer asynchronously. The first indirect transition has
 // identical button names on both sides, and the publication notice lasts < 500 ms.
-function fixture(indirect) {
+function fixture(indirect, uploadLabel = 'Tải video lên cho Thước phim') {
   return '<button id="create">Tạo thước phim</button><input type="file" hidden id="pick">' +
     '<div role="status">Đã đăng thước phim <a href="/reel/99/">Bài cũ</a></div>' +
-    '<script>const indirect=' + indirect + ';(' + function render() {
+    '<script>const uploadLabel=' + JSON.stringify(uploadLabel) + ';const indirect=' + indirect + ';(' + function render() {
       window.stats = { next: 0, posts: 0, text: '' };
       const create = document.querySelector('#create'), pick = document.querySelector('#pick');
       create.onclick = () => {
         if (!indirect) return pick.click();
-        create.textContent = 'Tải video lên cho Thước phim';
+        create.textContent = uploadLabel;
         create.onclick = () => pick.click();
       };
       pick.onchange = () => {

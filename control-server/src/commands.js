@@ -13,12 +13,13 @@ function validateTime(time) {
 }
 function metadata(value) {
   if (!c.object(value) || !Array.isArray(value.profiles) || !Array.isArray(value.scenarios) || value.profiles.length > 100 || value.scenarios.length > 200) c.fail('Invalid device metadata');
-  return { version: 'remote-v1', allowScenarioPool: value.allowScenarioPool === true, uptime: Number.isFinite(value.uptime) ? value.uptime : 0,
+  return { version: 'remote-v1', ...(typeof value.agentVersion === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(value.agentVersion) && { agentVersion: value.agentVersion }), allowScenarioPool: value.allowScenarioPool === true, uptime: Number.isFinite(value.uptime) ? value.uptime : 0,
     performance: Object.fromEntries(['cpuPercent', 'memoryMb', 'eventLoopP95Ms'].map(k => [k, Number.isFinite(value.performance?.[k]) ? value.performance[k] : 0])),
     network: Object.fromEntries(['downloadMbps', 'uploadMbps'].filter(k => Number.isFinite(value.performance?.[k]) && value.performance[k] >= 0)
       .map(k => [k, value.performance[k]])),
     profiles: value.profiles.map(p => ({ directory: c.text(p.directory, 100), name: c.text(p.name || p.directory, 100),
-      extensionConnected: p.extensionConnected === true, running: p.running === true })),
+      extensionConnected: p.extensionConnected === true, running: p.running === true,
+      ...(Number.isInteger(p.bridgeVersion) && p.bridgeVersion > 0 && p.bridgeVersion <= 1000 && { bridgeVersion: p.bridgeVersion }) })),
     scenarios: value.scenarios.map(s => {
       if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(s.name) || !Number.isInteger(s.steps) || s.steps < 1 || s.steps > 10000 || !Array.isArray(s.variables) || s.variables.length > 100) c.fail('Invalid scenario metadata');
       const scenario = { name: s.name, steps: s.steps, variables: s.variables.map(v => c.text(v, 100)) };
@@ -106,7 +107,9 @@ function snapshot(value, command) {
     stoppedAtStep: Number.isInteger(value.stoppedAtStep) ? value.stoppedAtStep : null,
     message: typeof value.message === 'string' ? value.message.slice(0, 240) : '',
     steps: Array.isArray(value.steps) ? value.steps.slice(0, 1000).map(s => ({ number: s.number, state: String(s.state).slice(0, 24),
-      action: String(s.action).slice(0, 30), label: String(s.label || '').slice(0, 200), ...(typeof s.recovery === 'string' && { recovery: s.recovery.slice(0, 240) }) })) : [],
+      action: String(s.action).slice(0, 30), label: String(s.label || '').slice(0, 200), ...(typeof s.recovery === 'string' && { recovery: s.recovery.slice(0, 240) }),
+      ...(typeof s.diagnostic === 'string' && { diagnostic: s.diagnostic.slice(0, 240) }),
+      ...(['confirmed', 'unverified', 'failed'].includes(s.verification) && { verification: s.verification }) })) : [],
     startedAt: Number.isFinite(value.startedAt) ? value.startedAt : null,
     endedAt: Number.isFinite(value.endedAt) ? value.endedAt : null };
 }

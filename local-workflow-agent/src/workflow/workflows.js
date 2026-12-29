@@ -91,7 +91,7 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
       executionId: s.executionId || null, state: s.running ? 'running' : s.outcome || 'idle', scenario: s.scenarioName || null,
       total: s.workflow?.steps.length || 0, action: s.workflow?.steps[s.index]?.action || null,
       stepLabel: s.currentStep?.label?.trim() || s.workflow?.steps[s.index]?.label?.trim() || `Bước ${s.index + 1}`,
-      errorType: s.errorType || null, extensionConnected: Date.now() - s.lastContact < 10000, waitingForProfile: s.running && Boolean(s.connectionDeadline), error: s.error,
+      errorType: s.errorType || null, extensionConnected: Date.now() - s.lastContact < 10000, bridgeVersion: s.bridgeVersion ?? null, waitingForProfile: s.running && Boolean(s.connectionDeadline), error: s.error,
       paused: Boolean(s.confirmation), confirmation: s.confirmation ? structuredClone(s.confirmation) : null,
       tabId: s.tabId, waiting: s.inFlight || s.localPending,
       elapsedMs: s.startedAt ? (s.endedAt || Date.now()) - s.startedAt : 0,

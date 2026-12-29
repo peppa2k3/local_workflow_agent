@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { validProfile } = require('../integrations/chrome/profiles');
+const { upgradeLegacyReels } = require('./upgrade-reels');
 const { resolveVariables, hasRuntime, resolveRuntime } = require('./variables');
 const { isClip, uploadFolders } = require('./clip-library');
 const { validateStep, supportedActions } = require('./steps/validate');
@@ -77,7 +78,7 @@ function createScenarioStore(scenariosDir) {
       if (!Array.isArray(scenario.steps) || !scenario.steps.length) {
         throw new Error('Scenario needs a nonempty steps array');
       }
-      const prepared = resolveVariables(scenario);
+      const prepared = resolveVariables(upgradeLegacyReels(scenario));
       const folders = uploadFolders(prepared.steps);
       let downloaded = false, split = false, openTabs = 0;
       for (const [index, step] of prepared.steps.entries()) {

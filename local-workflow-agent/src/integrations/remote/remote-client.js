@@ -77,9 +77,9 @@ function createRemoteClient({ dataDir, profiles, scenarios, workflows, localTask
         if (network) await network.sample();
         if (closed) return;
         const knownProfiles = profiles().filter(p => policy.profiles.includes(p.directory));
-        const metadata = { allowScenarioPool: policy.allowScenarioPool === true, uptime: Math.floor(process.uptime()), performance: { ...performance(), ...network?.get() },
+        const metadata = { agentVersion: require('../../../package.json').version, allowScenarioPool: policy.allowScenarioPool === true, uptime: Math.floor(process.uptime()), performance: { ...performance(), ...network?.get() },
           profiles: knownProfiles.map(p => ({ directory: p.directory, name: p.name, ...Object.fromEntries(
-            ['running', 'extensionConnected'].map(k => [k, workflows.status(p.directory)[k]])) })),
+            ['running', 'extensionConnected', 'bridgeVersion'].map(k => [k, workflows.status(p.directory)[k]])) })),
           scenarios: policy.scenarios.flatMap(name => {
             try {
               const s = scenarios.load(name), variables = (policy.variables[name] || []).filter(v => Object.hasOwn(s.variables || {}, v));

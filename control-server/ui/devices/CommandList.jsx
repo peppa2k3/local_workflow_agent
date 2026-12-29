@@ -103,6 +103,8 @@ function CommandCard({ command, onDecision, onStop, onRerun }) {
             {result.steps.map((s, i) => (
               <li key={i}>
                 {s.label || s.action} — {stateName[s.state] || s.state}{s.recovery && <small>{s.recovery}</small>}
+                {s.diagnostic && <small> · {s.diagnostic}</small>}
+                {s.verification === 'unverified' && <small> · Chưa xác minh</small>}
               </li>
             ))}
           </ol>

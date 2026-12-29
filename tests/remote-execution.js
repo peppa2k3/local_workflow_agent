@@ -30,7 +30,7 @@ const { overrideVariables } = require('../local-workflow-agent/src/workflow/vari
   const scenarios = { list: () => ['sample', 'library'], load: name => name === 'library' ? structuredClone(library) :
     { variables: { caption: 'PRIVATE DEFAULT' }, steps: [{ action: 'wait', ms: 50 }] } };
   const workflows = {
-    status: () => ({ running: false, extensionConnected: true }),
+    status: () => ({ running: false, extensionConnected: true, bridgeVersion: 5 }),
     start(profile, scenario, upload, name, variables, timeout, id) { started++; assert.equal(upload, '');
       if (name === 'library') {
         const prepared = realScenarios.prepare(overrideVariables(scenario, variables));
@@ -98,6 +98,8 @@ const { overrideVariables } = require('../local-workflow-agent/src/workflow/vari
     await client.tick();
     const devices = await api('/api/devices'); assert.equal(devices.devices[0].online, true);
     assert(!JSON.stringify(devices).includes('PRIVATE DEFAULT'));
+    assert.equal(devices.devices[0].metadata.agentVersion, require('../local-workflow-agent/package.json').version);
+    assert.equal(devices.devices[0].metadata.profiles[0].bridgeVersion, 5);
     const targets = devices.devices[0].metadata.scenarios.find(s => s.name === 'library').clipTargets;
     assert.deepEqual(targets.map(t => [t.index, t.action, t.variable]), [[0, 'downloadVideo', 'source'], [1, 'upload', undefined]]);
     assert(!JSON.stringify(devices).includes(clip));
@@ -125,6 +127,15 @@ const { overrideVariables } = require('../local-workflow-agent/src/workflow/vari
     await client.tick(); assert.equal(started, 1);
     let commands = await api(`/api/commands?device=${deviceId}`); assert.equal(commands.commands[0].state, 'running');
     const run = runs.get(command.requestId), confirmationId = randomUUID();
+    run.steps[0].error_type = 'completion_timeout';
+    run.steps[0].verification = 'unverified';
+    run.steps[0].error = 'PRIVATE C:/secret';
+    await client.tick();
+    const diagnostic = (await api(`/api/commands?device=${deviceId}`)).commands[0].result.steps[0];
+    assert.match(diagnostic.diagnostic, /Hết giờ chờ/);
+    assert.equal(diagnostic.verification, 'unverified');
+    assert(!JSON.stringify(diagnostic).includes('PRIVATE'));
+    delete run.steps[0].error_type; delete run.steps[0].verification; delete run.steps[0].error;
     run.confirmation = { kind: 'download', id: confirmationId, step: 1, name: clip, filePath: path.join(dir, clip), expiresAt: Date.now() + 30000 };
     await client.tick();
     const pending = (await api(`/api/commands?device=${deviceId}`)).commands[0].result.confirmation;
@@ -156,6 +167,8 @@ const { overrideVariables } = require('../local-workflow-agent/src/workflow/vari
     await api('/api/commands', withChangedFolder); await client.tick(); await client.tick();
     const rejected = (await api(`/api/commands?device=${deviceId}&request=${withChangedFolder.requestId}`)).commands[0];
     assert.equal(rejected.state, 'rejected');
+    assert.match(rejected.result.message, /Clip hoặc thư mục/);
+    assert(!rejected.result.message.includes(dir));
     await api('/api/commands', second); await client.tick(); assert.equal(started, 2);
     assert.equal(runs.get(second.requestId).state, 'running');
     const localRun = localWorkflows.start('Default', { steps: [{ action: 'wait', ms: 60000 }] }, '', 'sample');
@@ -228,6 +241,13 @@ const { overrideVariables } = require('../local-workflow-agent/src/workflow/vari
     assert.notEqual(real.status('Default').runId, stableId);
     await new Promise(r => setTimeout(r, 20)); assert.equal(real.getRun(stableId).state, 'succeeded');
     assert.throws(() => real.start('Default', { steps: [{ action: 'wait', ms: 5 }] }, '', 'fixture', {}, 1000, stableId), /already exists/);
+    // A local pre-start failure must say what to check without disclosing file paths.
+    const rejectedDir = fs.mkdtempSync(path.join(dir, 'reject-start-'));
+    const rejects = createRemoteExecutor({ dataDir: rejectedDir, workflows: { ...workflows, start() { throw Object.assign(new Error('PRIVATE C:/secret/token'), {type:'upload_source'}); } }, scenarios, getPolicy: () => policy });
+    const rejectedId = randomUUID();
+    await rejects.execute({...first.command, id: rejectedId}, deviceId);
+    assert.match(rejects.reports(deviceId)[0].result.message, /File upload nguồn/);
+    assert(!JSON.stringify(rejects.reports(deviceId)).includes('PRIVATE'));
     console.log('remote execution: allowlist, UUID dedupe, lease, run/stop, revoke and crash recovery passed');
   } finally { client.close(); await f.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
