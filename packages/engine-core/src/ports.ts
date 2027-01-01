@@ -10,8 +10,8 @@ export type Request = Readonly<Run & {
 export interface BrowserAdapter {
   /** One scoped, read-only measurement. null means temporarily unavailable. */
   inspect(request: Request): Promise<Inspection | null>;
-  /** Revalidate the bound token, arm observation and perform at most once. */
-  dispatch(request: Request, targetToken: string): Promise<void>;
+  /** Revalidate the bound token, arm observation and perform at most once. Return not_sent only before invoking any input API. */
+  dispatch(request: Request, targetToken: string): Promise<void | 'not_sent'>;
   /** Read only, including after reconnect. Never trigger the action here. */
   observe(request: Request, phase: 'after' | 'reconcile'): Promise<Snapshot | null>;
 }
@@ -25,9 +25,9 @@ export type Reason = 'invalid_contract' | 'invalid_run' | 'intent_conflict' | 'p
   | 'context_changed' | 'wrong_stage' | 'ambiguous_target' | 'target_unavailable'
   | 'effect_mismatch' | 'approval_required' | 'receipt_already_present'
   | 'invalid_observation' | 'deadline' | 'cancelled' | 'adapter_error' | 'journal_error'
-  | 'missing_proof' | 'rejected' | 'no_effect' | 'verified' | 'replayed_receipt';
+  | 'target_changed' | 'missing_proof' | 'rejected' | 'no_effect' | 'verified' | 'replayed_receipt';
 
-export type Phase = 'OBSERVE_BEFORE' | 'RETRY' | 'PREPARED' | 'DISPATCHED'
+export type Phase = 'OBSERVE_BEFORE' | 'RETRY' | 'PREPARED' | 'DISPATCHING' | 'DISPATCHED' | 'NOT_SENT'
   | 'OBSERVE_AFTER' | 'RECONCILE_READ_ONLY' | 'COMMITTED' | 'REPLAYED';
 
 export type TraceEvent = {

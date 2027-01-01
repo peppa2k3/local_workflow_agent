@@ -182,3 +182,12 @@ test('stop is confirmed only before dispatch', async t => {
     assert.equal(calls.dispatch.length, phase === 'inspect' ? 0 : 1);
   }
 });
+
+test('target replaced before input cannot pass via an unrelated matching screen', async t => {
+  const { engine, calls, journal } = setup(t, { dispatch: () => 'not_sent' });
+  const result = await engine.run(plan(step(), publish()), binding);
+  assert.equal(result.status, 'FAILED_BEFORE_DISPATCH');
+  assert.equal(result.reason, 'target_changed');
+  assert.deepEqual(calls.observe, []);
+  assert.equal(journal.latest(binding.intentId, 'review').state, 'no_effect');
+});

@@ -52,7 +52,7 @@ export function setup(t, overrides = {}, options = {}) {
     },
     async dispatch(req, token) {
       calls.dispatch.push(req.step.stepId);
-      await overrides.dispatch?.(req, token);
+      return overrides.dispatch?.(req, token);
     },
     async observe(req, phase) {
       calls.observe.push(phase);

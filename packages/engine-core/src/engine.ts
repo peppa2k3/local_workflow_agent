@@ -117,10 +117,20 @@ export class StepEngine {
         log('PREPARED', attemptId);
         let phase: 'after' | 'reconcile' = 'after';
         try {
-          await budget.call(() => {
-            log('DISPATCHED', attemptId);
+          const sent = await budget.call(() => {
+            log('DISPATCHING', attemptId);
             return adapter.dispatch(request(attemptId), token);
           });
+          if (sent === 'not_sent') {
+            log('NOT_SENT', attemptId);
+            try {
+              if (!journal.finish(attemptId, 'no_effect', digest([attemptId, sent]))) {
+                return decision('BLOCKED', 'journal_error');
+              }
+            } catch { return decision('BLOCKED', 'journal_error'); }
+            return decision('FAILED_BEFORE_DISPATCH', 'target_changed');
+          }
+          log('DISPATCHED', attemptId);
         } catch {
           // An exception or lost ACK does not establish that nothing happened.
           phase = 'reconcile';
