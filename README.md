@@ -13,3 +13,7 @@ Dự án chạy kịch bản theo từng Chrome profile trên Windows. Máy loca
 | Tra cứu lịch sử lệnh, quyền thiết bị và kho video | [Control Server](control-server/README.md) |
 
 **Phát triển.** Tại gốc repo, chạy `npm ci` rồi `npm test`. Kiểm tra extension bằng `npm run test:extension` và đóng ZIP bằng `npm run package:extension`. Dùng profile trình duyệt riêng cho kiểm thử. Các launcher gốc là `node local-agent.js` và `node remote-control.js`.
+
+## Phát triển v6
+
+[Hybrid Step Engine](packages/engine-core/README.md) là package thử nghiệm độc lập trên Node.js 24. Sau `npm ci`, chạy `npm run test:core` để biên dịch TypeScript và kiểm thử. Các launcher hiện tại vẫn chạy v5.
