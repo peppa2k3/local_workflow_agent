@@ -45,6 +45,13 @@ export class SqliteJournal implements Journal {
     return row as RecordState | undefined;
   }
 
+  pending(profile: string): { intentId: string; stepId: string } | null {
+    const row = this.#db.prepare(`
+      SELECT intentId, stepId FROM v6_attempts WHERE profileHash = ? AND state = 'prepared'
+    `).get(digest(profile));
+    return row ? { intentId: String(row.intentId), stepId: String(row.stepId) } : null;
+  }
+
   prepare(record: Attempt, profile: string): boolean {
     const { intentId, stepId, attemptId, attempt, baselineReceipt } = record;
     // One atomic insert checks for another writer, even across SQLite connections.
@@ -68,5 +75,5 @@ export class SqliteJournal implements Journal {
     `).run(state, proofDigest, Date.now(), attemptId).changes === 1;
   }
 
-  close(): void { this.#db.close(); }
+  close(): void { if (this.#db.isOpen) this.#db.close(); }
 }

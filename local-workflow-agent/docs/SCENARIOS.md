@@ -448,3 +448,9 @@ Control Server có kho JSON dùng chung cho các máy ghép cùng tài khoản. 
 JSON gửi cùng lệnh qua HTTP polling, kiểm tra bằng workflow local và chạy bản chụp đúng revision; không ghi đè scenario local. Profile chọn khi gửi thay profile trong JSON. Biến chỉ thay các key khai báo; đường dẫn file là đường dẫn trên máy đích. Tiến độ, dừng và xác nhận dùng Lịch sử điều khiển hiện có. Thu hồi quyền dừng tác vụ pool. Các bước dùng executor và extension hiện có, giữ tương thích CSS selector cũ. Xem `control-server/README.md` để biết API và giới hạn.
 
 Scenarios pool dùng editor trực quan theo trang Kịch bản local: metadata, biến/tham chiếu, danh sách bước mở/thu, chọn action, đổi thứ tự, xóa và cấu hình nâng cao. Có thể chuyển sang JSON nâng cao mà không mất trường tùy chỉnh. Clone tạo bản nháp độc lập; đặt giờ chạy tại Gửi chạy. Các picker thao tác trực tiếp Chrome hoặc file Windows vẫn sử dụng tại máy local.
+
+## Mẫu thử nghiệm v6
+
+Khi bật [adapter MV3](../../packages/mv3-adapter/README.md), mở `/v6` trên agent local. Mẫu trực tiếp đi qua EDIT → REVIEW → PUBLISHED. Mẫu gián tiếp thêm DETAILS sau EDIT. V6 cần mã bản nháp, dấu hiệu màn hình và biên nhận của ứng dụng đích. Không đưa JSON này vào kho v5. Kịch bản Reels hiện hành tiếp tục dùng v5.
+
+Khi kết quả chưa rõ, dùng lại đúng intentId và JSON để chỉ đọc lại trạng thái. Dừng không thu hồi thao tác đã gửi.

@@ -22,7 +22,7 @@ export class StepEngine {
 
   constructor(options: Options) { this.#options = { ...options }; }
 
-  async run(input: unknown, binding: unknown, stop?: AbortSignal): Promise<Result> {
+  async run(input: unknown, binding: unknown, stop?: AbortSignal, mode: 'execute' | 'reconcile' = 'execute'): Promise<Result> {
     const runId = randomUUID();
     const trace: TraceEvent[] = [];
     const base = { runId, trace };
@@ -47,6 +47,9 @@ export class StepEngine {
       let result = decision('SUCCEEDED', 'verified');
       for (const step of compiled.workflow.steps) {
         const { stepId } = step;
+        if (mode === 'reconcile' && !this.#options.journal.latest(run.intentId, stepId)) {
+          return { ...base, stepId, ...decision('NEEDS_REVIEW', 'resume_required') };
+        }
         const log: Log = (phase, attemptId) => trace.push({
           stepId, attemptId, phase, elapsedMs: Math.round(performance.now() - started)
         });

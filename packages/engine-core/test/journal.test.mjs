@@ -130,3 +130,15 @@ test('journal failures stop before dispatch or before advancing to the next step
     assert.deepEqual(calls.dispatch, method === 'prepare' ? [] : ['review']);
   }
 });
+
+test('reconcile mode reads an unresolved step but cannot execute the following step', async t => {
+  const first = setup(t, { observe() { throw Error('offline'); } });
+  const input = plan(step(), publish());
+  await first.engine.run(input, binding);
+  assert.equal(first.journal.pending(context.profile).stepId, 'review');
+  const restored = setup(t, {}, { journal: first.journal, approve: async () => true });
+  const result = await restored.engine.run(input, binding, undefined, 'reconcile');
+  assert.equal(result.reason, 'resume_required');
+  assert.equal(first.journal.pending(context.profile), null);
+  assert.deepEqual(restored.calls, { inspect: [], dispatch: [], observe: ['reconcile'] });
+});

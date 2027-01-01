@@ -19,3 +19,5 @@ Dự án chạy kịch bản theo từng Chrome profile trên Windows. Máy loca
 [Hybrid Step Engine](packages/engine-core/README.md) là package thử nghiệm độc lập trên Node.js 24. Sau `npm ci`, chạy `npm run test:core` để biên dịch TypeScript và kiểm thử. Các launcher hiện tại vẫn chạy v5.
 
 [Adapter Playwright v6](packages/playwright-adapter/README.md) kiểm tra chuyển màn hình trên trang mô phỏng riêng. Chạy `npm run test:core:browser` sau khi cài Chromium. Lệnh `npm run test:extension` chạy cả kiểm thử MV3 hiện hành và adapter v6.
+
+[Bước 3 · Chrome MV3 và dashboard local v6](packages/mv3-adapter/README.md) có thể bật riêng cho các origin thử nghiệm. Xem cách build, cấu hình ID extension và xử lý bước chờ đối soát trước khi dùng.

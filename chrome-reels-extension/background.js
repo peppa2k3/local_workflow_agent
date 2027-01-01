@@ -1,4 +1,5 @@
 importScripts('step-policy.js');
+importScripts('v6-bridge.js');
 const { stepError, retryConfig, completionTimeout, classify, stageFor, hasResultCondition } = StepPolicy;
 const base = 'http://127.0.0.1:34719';
 const fileChoosers = new Map();
@@ -336,7 +337,12 @@ async function poll() {
       try { await pageMessage(lastPick.tabId, { type: 'cancelPicker', id: lastPick.id }); } catch { /* The picked tab may have navigated. */ }
       lastPick = null;
     }
-    const next = await call('/next', { stepProtocol: 2, workerId, bridgeVersion: 5 }, client);
+    const next = await call('/next', { stepProtocol: 2, workerId, bridgeVersion: 5, engineV6: 1 }, client);
+    if (next.v6) {
+      try { await runV6Command(next.v6, client, workerId, call); }
+      finally { setTimeout(() => { void poll(); }, 60); }
+      return;
+    }
     if (next.errorPromptId && next.errorPromptId !== shownErrorPrompt) {
       const dashboards = await chrome.tabs.query({ url: base + '/*' });
       if (!dashboards.length) await chrome.windows.create({ url: base + '/', type: 'popup', focused: false, width: 920, height: 720 });

@@ -23,7 +23,7 @@ export type Status = 'SUCCEEDED' | 'FAILED_BEFORE_DISPATCH' | 'FAILED_VERIFIED'
 
 export type Reason = 'invalid_contract' | 'invalid_run' | 'intent_conflict' | 'profile_busy'
   | 'context_changed' | 'wrong_stage' | 'ambiguous_target' | 'target_unavailable'
-  | 'effect_mismatch' | 'approval_required' | 'receipt_already_present'
+  | 'effect_mismatch' | 'approval_required' | 'resume_required' | 'receipt_already_present'
   | 'invalid_observation' | 'deadline' | 'cancelled' | 'adapter_error' | 'journal_error'
   | 'target_changed' | 'missing_proof' | 'rejected' | 'no_effect' | 'verified' | 'replayed_receipt';
 
