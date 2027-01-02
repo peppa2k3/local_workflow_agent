@@ -1,5 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import region from '../../../chrome-reels-extension/v6-region.js';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { StepEngine } from '@local-workflow/engine-core';
@@ -273,4 +274,29 @@ test('even an opted-in label is excluded if it looks like an email address', asy
   input.steps[0].visualEvidence = { mode: 'required', roi: 'panel', before: 'Editing', after: 'Review' };
   assert.equal((await execute()).reason, 'visual_unavailable');
   assert.deepEqual((await read()).clicks, []);
+});
+
+test('temporary debugger viewport shift preserves the original anchor but cannot authorize a moved or replaced label', async t => {
+  const { page, frame } = await fixture(t);
+  await frame.evaluate(() => { document.body.style.marginTop = '10vh'; });
+  const query = { scope: 'draft-dialog', entityKey: 'draft-1', origin: context.origin, stage: 'EDIT',
+    roi: 'panel', key: 'attempt:before' };
+  const original = await frame.evaluate(region, query);
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ ...viewport, height: viewport.height - 50 });
+  const confirm = { ...query, confirm: true };
+  const capturing = { ...confirm, duringCapture: true };
+  const shifted = await frame.evaluate(region, capturing);
+  assert.equal(shifted.y, original.y - 5);
+  assert.deepEqual(await frame.evaluate(region, capturing), shifted);
+  assert.equal(await frame.evaluate(region, confirm), null);
+  await page.setViewportSize(viewport);
+  assert.deepEqual(await frame.evaluate(region, confirm), original);
+  await frame.locator('[data-wf-visual]').evaluate(el => { el.style.transform = 'translateY(1px)'; });
+  assert.equal(await frame.evaluate(region, capturing), null);
+  await frame.locator('[data-wf-visual]').evaluate(el => {
+    el.style.transform = '';
+    el.replaceWith(el.cloneNode(true));
+  });
+  assert.equal(await frame.evaluate(region, confirm), null);
 });

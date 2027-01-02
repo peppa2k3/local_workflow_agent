@@ -169,24 +169,27 @@ async function captureV6Label(command, target) {
   const read = async confirm => {
     if (Date.now() >= command.expiresAt) return null;
     const [item] = await chrome.scripting.executeScript({
-      target, world: 'ISOLATED', func: v6Region, args: [{ ...command, key, confirm }]
+      target, world: 'ISOLATED', func: v6Region, args: [{ ...command, key, confirm, duringCapture: confirm }]
     });
     return item?.documentId === command.documentId && item.frameId === 0 ? item.result : null;
   };
   let attached = false;
   try {
+    // Bind the label before Chrome adds the debugger banner. Measure the
+    // actual clip under CDP and require it to stay fixed throughout the shot.
+    if (!await read(false)) return null;
     if (!debuggerTabs.has(target.tabId)) {
       await chrome.debugger.attach(source, '1.3');
       attached = true;
     }
-    const area = await read(false);
+    const area = await read(true);
     if (!area) return null;
     const { x, y, width, height, scrollX, scrollY } = area;
     const { data } = await chrome.debugger.sendCommand(source, 'Page.captureScreenshot', {
       format: 'png', fromSurface: true, captureBeyondViewport: false,
       clip: { x: x + scrollX, y: y + scrollY, width, height, scale: 1 }
     });
-    if (!data || data.length > 65536 || !await read(true)) return null;
+    if (!data || data.length > 65536 || JSON.stringify(area) !== JSON.stringify(await read(true))) return null;
     // Discard captures if the browser returned a different area or unexpected scale.
     const bytes = Uint8Array.from(atob(data.slice(0, 32)), char => char.charCodeAt(0));
     const header = new DataView(bytes.buffer);

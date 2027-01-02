@@ -38,20 +38,25 @@ function v6Region(query) {
       if (document.elementFromPoint(x + dx, y + dy) !== label) return null;
     }
   }
-  const bounds = { x, y, width, height, scrollX, scrollY, dpr: devicePixelRatio };
+  const bounds = { x, y, width, height, scrollX, scrollY, dpr: devicePixelRatio,
+    viewportWidth: innerWidth, viewportHeight: innerHeight };
   if (query.confirm) {
     const saved = globalThis.__workflowV6Visual;
-    if (saved?.key !== query.key || !saved.valid()) return null;
+    if (saved?.key !== query.key || saved.label !== label || !saved.valid(query.duringCapture)) return null;
   } else {
     const text = label.textContent;
     globalThis.__workflowV6Visual = {
-      key: query.key,
-      valid() {
+      key: query.key, label,
+      valid(duringCapture = false) {
         const box = label.getBoundingClientRect();
+        // The debugger banner can resize the viewport temporarily. At dispatch
+        // and final readback the original geometry is still mandatory.
+        const resized = duringCapture && (innerWidth !== bounds.viewportWidth || innerHeight !== bounds.viewportHeight);
+        const samePosition = box.left === rect.left && box.top === rect.top;
         return root.isConnected && label.isConnected && label.closest('[data-wf-entity]') === root &&
           root.dataset.wfEntity === query.entityKey && root.dataset.wfStage === query.stage &&
           label.dataset.wfVisual === query.roi && label.dataset.wfPublic === 'true' && label.textContent === text &&
-          box.left === rect.left && box.top === rect.top && box.width === rect.width && box.height === rect.height &&
+          (resized || samePosition) && box.width === rect.width && box.height === rect.height &&
           scrollX === bounds.scrollX && scrollY === bounds.scrollY && devicePixelRatio === bounds.dpr && visible(label);
       }
     };
