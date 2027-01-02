@@ -397,7 +397,19 @@ function showRecovery(item) {
 }
 byId('recover').onclick = () => action(async () => {
   reset();
-  const saved = await api('recover', { attemptId: recovery.attemptId });
+  // Invalidate the initial sample and any outstanding validation before
+  // awaiting SQLite. Its success must never describe the restored plan.
+  ++revision;
+  clearTimeout(debounce);
+  validation({ ok: false });
+  byId('validation').textContent = 'Đang mở lại bước đã lưu…';
+  let saved;
+  try {
+    saved = await api('recover', { attemptId: recovery.attemptId });
+  } catch (error) {
+    changed();
+    throw error;
+  }
   byId('origin').value = saved.origin;
   byId('tab').value = saved.tabId;
   byId('frame').value = saved.frameId;

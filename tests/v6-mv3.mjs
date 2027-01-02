@@ -284,7 +284,20 @@ try {
       assert.match((await blocked.json()).error, /Engine v6/);
       await ui.reload();
       await ui.waitForSelector('#recovery[data-pending=true]');
-      await ui.click('#recover');
+      await valid(); // the initial sample is valid too
+      const hold = Promise.withResolvers();
+      await ui.route('**/api/v6/recover', async route => {
+        await hold.promise;
+        await route.continue();
+      }, { times: 1 });
+      try {
+        await ui.click('#recover');
+        assert.equal(await ui.getAttribute('#validation', 'data-ok'), 'false');
+        assert.equal(await ui.isEnabled('#prepare'), false);
+        assert.equal(await ui.isEnabled('#start'), false);
+      } finally { hold.resolve(); }
+      await ui.waitForFunction(intent => document.querySelector('#intent').value === intent &&
+        document.querySelector('#stepId').value === 'published' && !document.querySelector('#fields').disabled, mode);
       await valid();
       assert.equal(await ui.inputValue('#intent'), mode);
       assert.equal(await ui.inputValue('#stepId'), 'published');
