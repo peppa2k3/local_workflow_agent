@@ -240,7 +240,12 @@ async function captureV6Label(command, target) {
     if (!data || data.length > 65536) return null;
     globalThis.__v6CaptureGuard = 'check_region';
     const verified = await read(true);
-    if (!verified || Object.keys(area).some(key => verified[key] !== area[key])) return null;
+    if (!verified) return null;
+    const changed = Object.keys(area).filter(key => verified[key] !== area[key]);
+    if (changed.length) {
+      globalThis.__v6CaptureGuard = 'changed_' + changed.join('_');
+      return null;
+    }
     globalThis.__v6CaptureGuard = 'dimensions';
     // Discard captures if the browser returned a different area or unexpected scale.
     const bytes = Uint8Array.from(atob(data.slice(0, 32)), char => char.charCodeAt(0));

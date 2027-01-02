@@ -74,8 +74,10 @@ try {
     writeFileSync(file, readFileSync(file, 'utf8').replaceAll('http://127.0.0.1:34719', base));
   }
   context = await chromium.launchPersistentContext(join(temp, 'chromium'), {
-    channel: 'chromium', headless: true,
-    args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension]
+    // Use actual window metrics. Emulation from a second debugger session
+    // conflicts with the extension's clipped screenshot on Chromium.
+    channel: 'chromium', headless: true, viewport: null,
+    args: ['--window-size=1360,900', '--disable-extensions-except=' + extension, '--load-extension=' + extension]
   });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const extensionId = new URL(worker.url()).host;
