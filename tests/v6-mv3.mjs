@@ -215,7 +215,11 @@ try {
   await ready();
   await ui.check('#approve');
   await ui.click('#start');
-  await finished('SUCCEEDED');
+  try { await finished('SUCCEEDED'); }
+  catch (error) {
+    console.error('Last MV3 dispatch guard', await worker.evaluate(() => globalThis.__v6DispatchGuard));
+    throw error;
+  }
   const trace = await ui.textContent('#trace');
   assert.match(trace, /LOCATED_BY_TEST_ID/);
   assert.match(trace, /OCR_BEFORE · match/);

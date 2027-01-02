@@ -6,7 +6,14 @@ const base = 'http://127.0.0.1:34719';
 const fileChoosers = new Map();
 const debuggerTabs = new Set();
 const workerId = crypto.randomUUID();
-chrome.debugger.onDetach?.addListener(source => { debuggerTabs.delete(source.tabId); fileChoosers.delete(source.tabId); });
+chrome.debugger.onDetach?.addListener(source => {
+  debuggerTabs.delete(source.tabId);
+  fileChoosers.delete(source.tabId);
+  if (visualSession && visualSession.tabId === source.tabId) {
+    clearTimeout(visualSession.timer);
+    visualSession = undefined;
+  }
+});
 let polling = false;
 let activeJob = null;
 let lastPick = null;

@@ -149,16 +149,50 @@ function v6Document(command) {
   if (command.kind !== 'dispatch') throw Error('Unknown command');
   const saved = globalThis.__workflowV6Target;
   globalThis.__workflowV6Target = null;
-  if (!saved || saved.token !== command.token || saved.attemptId !== command.attemptId ||
-      saved.node !== node || saved.root !== root || saved.id !== id || saved.operation !== operation ||
-      command.entityKey !== entityKey || command.stage !== stage || effect !== command.action.effect ||
-      !actionable || saved.label !== name(node) || saved.baseline !== JSON.stringify(snapshot) ||
-      (command.confirmVisual && image?.key !== command.attemptId + ':before') ||
-      (image?.key === command.attemptId + ':before' && !image.valid()) ||
-      point.some((v, i) => Math.abs(v - saved.point[i]) > 1) ||
-      Date.now() >= command.expiresAt) return 'not_sent';
+  // Send a reason code only, never a label, image, coordinates or page data.
+  const reject = guard => ({ notSent: true, guard });
+  if (!saved || saved.token !== command.token || saved.attemptId !== command.attemptId) return reject('reservation');
+  if (saved.node !== node || saved.root !== root) return reject('replaced');
+  if (saved.id !== id || saved.operation !== operation || command.entityKey !== entityKey ||
+      command.stage !== stage || effect !== command.action.effect) return reject('identity');
+  if (!actionable || saved.label !== name(node)) return reject('not_actionable');
+  if (saved.baseline !== JSON.stringify(snapshot)) return reject('baseline');
+  if (command.confirmVisual && image?.key !== command.attemptId + ':before') return reject('image_missing');
+  if (image?.key === command.attemptId + ':before' && !image.valid()) return reject('image_changed');
+  if (point.some((v, i) => Math.abs(v - saved.point[i]) > 1)) return reject('moved');
+  if (Date.now() >= command.expiresAt) return reject('expired');
   node.click();
   return 'sent';
+}
+
+// Opening and closing a debugger between locating and clicking changes viewport
+// geometry in Chrome. Keep one tab-bound session until readback, or expire it
+// if the operator cancels, OCR disagrees or the agent goes away.
+let visualSession;
+async function releaseVisual(session) {
+  if (!session || session !== visualSession) return;
+  clearTimeout(session.timer);
+  visualSession = undefined;
+  if (!debuggerTabs.has(session.tabId)) {
+    await chrome.debugger.detach({ tabId: session.tabId }).catch(() => {});
+  }
+}
+
+async function holdVisual(tabId) {
+  if (visualSession && visualSession.tabId !== tabId) await releaseVisual(visualSession);
+  if (debuggerTabs.has(tabId)) return true;
+  if (!visualSession) {
+    try { await chrome.debugger.attach({ tabId }, '1.3'); }
+    catch { return false; }
+    visualSession = { tabId };
+    // Make the first target measurement after Chrome has laid out the debugger banner.
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  const session = visualSession;
+  if (!session) return false;
+  clearTimeout(session.timer);
+  session.timer = setTimeout(() => { void releaseVisual(session); }, 7000);
+  return true;
 }
 
 // CDP addresses one tab directly. Never fall back to a screenshot of the active window.
@@ -173,16 +207,9 @@ async function captureV6Label(command, target) {
     });
     return item?.documentId === command.documentId && item.frameId === 0 ? item.result : null;
   };
-  let attached = false;
   try {
-    // Bind the label before Chrome adds the debugger banner. Measure the
-    // actual clip under CDP and require it to stay fixed throughout the shot.
-    if (!await read(false)) return null;
-    if (!debuggerTabs.has(target.tabId)) {
-      await chrome.debugger.attach(source, '1.3');
-      attached = true;
-    }
-    const area = await read(true);
+    if (!await holdVisual(target.tabId)) return null;
+    const area = await read(false);
     if (!area) return null;
     const { x, y, width, height, scrollX, scrollY } = area;
     const { data } = await chrome.debugger.sendCommand(source, 'Page.captureScreenshot', {
@@ -197,16 +224,13 @@ async function captureV6Label(command, target) {
         Math.abs(header.getUint32(20) - height * area.dpr) > 1) return null;
     return data;
   } catch { return null; }
-  finally {
-    if (attached) await chrome.debugger.detach(source).catch(() => {});
-  }
 }
 
 async function runV6Command(command, client, workerId, call) {
   const correlation = { workerId, commandId: command.commandId };
   let result;
   try {
-    if (['dispatch', 'record-start', 'capture'].includes(command.kind)) {
+    if (command.useVisual || ['dispatch', 'record-start', 'capture'].includes(command.kind)) {
       const current = await chrome.storage.local.get(['profile', 'clientId']);
       if (current.profile !== client.profile || current.clientId !== client.clientId) return;
     }
@@ -231,6 +255,7 @@ async function runV6Command(command, client, workerId, call) {
       const data = await captureV6Label(command, target);
       return call('/v6/result', { ...correlation, ok: true, value: data }, client);
     }
+    if (command.useVisual && command.kind === 'inspect') await holdVisual(tabId);
     const [injection] = await chrome.scripting.executeScript({
       target, world: 'ISOLATED', func: v6Document, args: [command]
     });
@@ -242,6 +267,13 @@ async function runV6Command(command, client, workerId, call) {
       documentId: injection.documentId, origin: command.origin
     };
     let value = injection.result;
+    if (command.kind === 'dispatch') {
+      globalThis.__v6DispatchGuard = value?.guard || null;
+      if (value?.notSent === true) value = 'not_sent';
+    }
+    if (command.kind === 'observe' && command.confirmVisual && visualSession?.tabId === tabId) {
+      await releaseVisual(visualSession);
+    }
     if (value && command.kind === 'probe') {
       value = { context: { ...context, entityKey: value.entityKey }, stage: value.stage };
     } else if (value && ['observe', 'inspect'].includes(command.kind)) {

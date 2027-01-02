@@ -16,6 +16,7 @@ type Command = {
   kind: 'probe' | 'inspect' | 'dispatch' | 'observe' | 'record-start' | 'record-stop' | 'capture';
   roi?: string;
   confirmVisual?: boolean;
+  useVisual?: boolean;
   phase?: 'before' | 'after';
   recordingId?: string;
   recordUntil?: number;
@@ -131,6 +132,7 @@ export class Mv3Adapter implements BrowserAdapter {
     return this.#transport.request(this.#owner, {
       kind, ...context, scope: req.step.action.target.scope, attemptId: req.attemptId,
       ...(kind === 'observe' ? {} : { action: req.step.action, stage: req.step.precondition.stage }),
+      ...(this.#visual && req.step.visualEvidence && context.frameId === 0 ? { useVisual: true } : {}),
       ...(req.confirmVisual ? { confirmVisual: true } : {}),
       ...(token ? { token } : {})
     }, req.signal, req.remainingMs);
