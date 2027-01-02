@@ -5,7 +5,7 @@ Bản thử nghiệm kết nối [Core v6](../engine-core/README.md) với exten
 ## Bật trên Windows
 
 1. Chạy `npm ci` rồi `npm run build:mv3` tại gốc repo.
-2. Trong profile Chrome thử nghiệm, mở `chrome://extensions` và nạp hoặc reload thư mục `chrome-reels-extension`. Bản 5.1.0 giữ bridge v5 và bổ sung khả năng nhận lệnh v6. Sao chép ID hiển thị trong Options.
+2. Trong profile Chrome thử nghiệm, mở `chrome://extensions` và nạp hoặc reload thư mục `chrome-reels-extension`. Bản 5.2.0 giữ bridge v5 và hỗ trợ ghi thao tác v6. Sao chép ID hiển thị trong Options.
 3. Đặt ba biến bên dưới trong file môi trường agent đang sử dụng. Thay các giá trị mẫu. Mỗi origin gồm giao thức, tên miền và cổng nếu có, không chứa đường dẫn, dấu gạch chéo cuối hoặc wildcard. Chỉ thêm ứng dụng đã cho phép tự động hóa.
 4. Khởi động lại bằng `node local-agent.js`. Trong Options chọn đúng profile. Mở trang đích, sau đó vào [Engine v6 trên máy local](http://127.0.0.1:34719/v6). Nếu cần, tải lại trang đích sau khi cập nhật extension.
 
@@ -14,6 +14,21 @@ LOCAL_AGENT_V6=1
 LOCAL_AGENT_V6_EXTENSION_ID=abcdefghijklmnopabcdefghijklmnop
 LOCAL_AGENT_V6_ORIGINS=https://app.example.test,https://staging.example.test
 ```
+
+## Bước 4 · Ghi và sửa kịch bản
+
+Có thể thử ngay trên máy local. Dùng `LOCAL_AGENT_V6_ORIGINS=http://127.0.0.1:34720` khi làm theo hướng dẫn bật v6 bên trên. Chạy `npm run demo:v6` trong terminal thứ hai rồi mở [trang demo](http://127.0.0.1:34720/) bằng profile đã nạp extension. Đăng ở đây chỉ tạo biên nhận giả lập trong tab. Dừng demo bằng Ctrl+C.
+
+1. Chọn **Tiếp → Đăng** hoặc **Tiếp → Tiếp → Đăng** trên trang demo. Mở dashboard `/v6`, chọn profile và origin tương ứng. Giữ vùng ghi `draft-dialog`.
+2. Chọn **Ghi thao tác** rồi chờ thông báo đang ghi. Quay sang trang demo, tự bấm các nút theo thứ tự. Sau mỗi lần bấm, chờ màn hình ổn định. Trên trang khác, mọi thao tác bạn bấm đều có hiệu lực thật.
+3. Chọn **Dừng và xem gợi ý**. Nếu đúng, chọn **Áp dụng vào trình sửa** để thay kịch bản hiện tại. Chọn **Bỏ gợi ý** để giữ nguyên kịch bản cũ. Bản ghi không cấp quyền chạy hoặc quyền Đăng.
+4. Kiểm tra từng bước, đặc biệt là hai lần Tiếp dùng chung một nút. Có thể thêm, nhân đôi, đổi thứ tự, xóa hoặc sửa JSON. Mã bước Đăng phải khớp `data-wf-step` trên biên nhận, ở demo là `published`. Mỗi lần sửa làm mất hiệu lực xác nhận trong giao diện. Trình biên tập và API chuẩn bị dùng chung bộ kiểm tra.
+5. **Lưu nháp** ghi đè một bản cho cặp profile và origin trong localStorage của trình duyệt mở dashboard. Có thể lưu khi thiếu điều kiện nhưng cấu trúc phải mở được bằng trình sửa. Không lưu mã yêu cầu, biên nhận, vé chạy hay phê duyệt. Tránh đưa dữ liệu nhạy cảm vào nhãn hoặc JSON. Sao chép JSON nếu muốn giữ nhiều phiên bản.
+6. Trên trang demo, chọn **Tạo bản nháp mới**, sao chép mã yêu cầu mới vào dashboard, giữ đúng mẫu chuyển màn hình đã ghi rồi làm theo phần chạy bên dưới. Dùng mã mới cho mỗi bản nháp mới. Chỉ đặt lại demo sau khi đã xử lý xong bước chờ đối soát, nếu có.
+
+Phiên ghi tối đa 120 giây và 32 nút. Trong lúc ghi, profile bị khóa với v5 và v6. Nếu mất kết nối khi dừng, hãy để phiên hết hạn. Rời document, đổi bản nháp, vượt giới hạn hoặc hủy ghi có thể làm mất bản ghi. Bridge chỉ nghe click thật trên nút được khai báo trong vùng đã chọn. Không ghi phím, giá trị ô nhập hay ảnh màn hình. Tên nút, stage và marker được lấy từ ứng dụng, cần kiểm tra trước khi áp dụng.
+
+Tại click tiếp theo hoặc khi dừng, trình ghi đọc lại stage và các marker đang hiện trong cùng vùng. Chỉ đề xuất marker khi có đúng một marker mới và stage đã đổi. Nút trùng tên hoặc thiếu bằng chứng cần sửa tay trước khi kiểm tra trên Chrome. Việc ghi không thay cho xác minh kết quả khi chạy.
 
 ## Chạy và đối soát
 
@@ -40,4 +55,4 @@ npx playwright install chromium --no-shell
 npm run test:mv3:browser
 ```
 
-Bài test trình duyệt chạy extension unpacked trong profile tạm, agent loopback có xác thực và trang mô phỏng. Nó kiểm tra số click, hai layout, đích trùng, biên nhận xuất hiện muộn, khóa v5 và đường dẫn đối soát.
+Bài test trình duyệt chạy extension unpacked trong profile tạm, agent loopback có xác thực và trang mô phỏng. Bộ kiểm thử ghi hai mẫu trên trang demo, mở lại bản nháp lỗi, sửa và chạy lại. Các ca khác kiểm tra số click, đích trùng, đổi bản nháp, vẽ lại nút trên cùng màn hình, biên nhận đến muộn, khóa v5 và đường dẫn đối soát.

@@ -5,13 +5,17 @@ import type { BrowserAdapter, Inspection, Request, Snapshot } from '@local-workf
 const peer = z.object({
   profile: z.string().min(1).max(256),
   clientId: z.uuid(),
-  workerId: z.uuid()
+  workerId: z.uuid(),
+  recorderV6: z.literal(1).optional()
 });
 const reply = peer.extend({ commandId: z.uuid() });
 export type Peer = z.output<typeof peer>;
 
 type Command = {
-  kind: 'probe' | 'inspect' | 'dispatch' | 'observe';
+  kind: 'probe' | 'inspect' | 'dispatch' | 'observe' | 'record-start' | 'record-stop';
+  recordingId?: string;
+  recordUntil?: number;
+  discard?: boolean;
   origin: string;
   frameId: number;
   scope: string;

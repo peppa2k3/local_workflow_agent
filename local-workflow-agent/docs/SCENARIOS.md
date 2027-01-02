@@ -454,3 +454,5 @@ Scenarios pool dùng editor trực quan theo trang Kịch bản local: metadata,
 Khi bật [adapter MV3](../../packages/mv3-adapter/README.md), mở `/v6` trên agent local. Mẫu trực tiếp đi qua EDIT → REVIEW → PUBLISHED. Mẫu gián tiếp thêm DETAILS sau EDIT. V6 cần mã bản nháp, dấu hiệu màn hình và biên nhận của ứng dụng đích. Không đưa JSON này vào kho v5. Kịch bản Reels hiện hành tiếp tục dùng v5.
 
 Khi kết quả chưa rõ, dùng lại đúng intentId và JSON để chỉ đọc lại trạng thái. Dừng không thu hồi thao tác đã gửi.
+
+Trên extension 5.2.0, **Ghi thao tác** chỉ thu click do người dùng thực hiện trên nút đã khai báo. Chờ từng màn hình ổn định, chọn **Dừng và xem gợi ý** rồi duyệt trước khi áp dụng. Kiểm tra tên nút, stage trước và sau, marker mới và mã bước. Bước Đăng phải đứng cuối và khớp biên nhận. Trình sửa cho phép lưu nháp còn thiếu điều kiện, chặn chạy khi kịch bản có lỗi và yêu cầu kiểm tra lại sau mỗi lần sửa. Dùng `npm run demo:v6` theo [hướng dẫn thử local](../../packages/mv3-adapter/README.md) để tập ghi mà không đăng thật.

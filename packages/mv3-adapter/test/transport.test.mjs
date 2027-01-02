@@ -131,3 +131,90 @@ test('after lost ACK, persisted v6 fence blocks v5 and restart allows only readb
   assert.equal(legacy.pendingV6(context.profile), false);
   assert.equal(restored.transport.poll(peer), undefined);
 });
+
+const recordingTarget = { profile: context.profile, origin: context.origin, scope: 'draft-dialog' };
+const recorder = { ...peer, recorderV6: 1 };
+const observed = { operation: 'navigate', name: 'Tiếp', unique: true, before: 'EDIT', after: 'REVIEW', marker: 'panel' };
+
+async function beginCapture(host) {
+  host.transport.poll(recorder);
+  const pending = host.beginRecording(recordingTarget);
+  answer(host, 'probe', { context, stage: 'EDIT' });
+  await tick();
+  const request = host.transport.poll(recorder);
+  assert.equal(request.kind, 'record-start');
+  assert.equal(request.entityKey, context.entityKey);
+  assert.equal(request.documentId, context.documentId);
+  assert.equal(request.tabId, context.tabId);
+  assert.equal(host.transport.receive('result', { ...peer, commandId: request.commandId, ok: true, value: true }), true);
+  const session = await pending;
+  assert.equal(session.recordingId, request.recordingId);
+  assert.deepEqual(host.status(context.profile).recording, session);
+  return { profile: context.profile, recordingId: session.recordingId };
+}
+
+test('recorder requires a capable peer and allowed origin, locks the profile and invalidates previews', async t => {
+  const host = init(t).open();
+  const { ticket } = await preview(host);
+  await assert.rejects(host.beginRecording(recordingTarget), /recorder_unavailable/);
+  host.transport.poll(recorder);
+  await assert.rejects(host.beginRecording({ ...recordingTarget, origin: 'https://other.test' }), /origin_not_allowed/);
+  const session = await beginCapture(host);
+  assert.equal(host.active(peer.profile), true);
+  assert.throws(() => host.start({ profile: peer.profile, ticket, approvePublish: true }), /profile_busy/);
+  await assert.rejects(host.prepare(input), /profile_busy/);
+  await assert.rejects(host.endRecording({ ...session, recordingId: randomUUID() }), /stale_recording/);
+  const end = host.endRecording(session);
+  await assert.rejects(host.endRecording(session), /profile_busy/);
+  answer(host, 'record-stop', [observed, {
+    operation: 'publish', name: 'Đăng', unique: true, before: 'REVIEW', after: 'PUBLISHED', marker: 'published'
+  }]);
+  const { workflow } = await end;
+  assert.equal(workflow.steps[1].action.effect, 'irreversible');
+  assert.equal(workflow.steps[1].stepId, 'published');
+  assert.equal(host.active(peer.profile), false);
+  assert.throws(() => host.start({ profile: peer.profile, ticket, approvePublish: true }), /stale_preview/);
+  await assert.rejects(host.endRecording(session), /stale_recording/);
+  assert.equal(host.transport.poll(peer), undefined);
+});
+
+test('ambiguous button, unchanged stage or missing evidence produce non-runnable drafts', async t => {
+  const host = init(t).open();
+  for (const change of [{ unique: false }, { after: 'EDIT' }, { marker: null }]) {
+    const session = await beginCapture(host);
+    const end = host.endRecording(session);
+    answer(host, 'record-stop', [{ ...observed, ...change }]);
+    const { workflow } = await end;
+    const result = await host.prepare({ ...input, workflow });
+    assert.equal(result.ok, false);
+    assert.ok(result.issues[0].path.startsWith('steps.0.'));
+    assert.equal(host.transport.poll(peer), undefined);
+  }
+});
+
+test('reject unexpected recording payloads, discard without making a plan and block the wrong worker', async t => {
+  const host = init(t).open();
+  for (const payload of [null, [{ ...observed, receipt: 'fake' }], Array(33).fill(observed)]) {
+    const session = await beginCapture(host);
+    const end = host.endRecording(session);
+    answer(host, 'record-stop', payload);
+    await assert.rejects(end, /invalid_recording/);
+    assert.equal(host.active(peer.profile), false);
+  }
+  const session = await beginCapture(host);
+  host.transport.poll({ ...recorder, workerId: randomUUID() });
+  await assert.rejects(host.endRecording(session), /bridge_unavailable/);
+  host.transport.poll(recorder);
+  const discard = host.endRecording({ ...session, discard: true });
+  answer(host, 'record-stop', [observed]);
+  assert.deepEqual(await discard, { discarded: true });
+});
+
+test('recording lock expires even if the dashboard goes away', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const host = init(t).open();
+  const session = await beginCapture(host);
+  t.mock.timers.tick(120001);
+  assert.equal(host.active(peer.profile), false);
+  await assert.rejects(host.endRecording(session), /stale_recording/);
+});

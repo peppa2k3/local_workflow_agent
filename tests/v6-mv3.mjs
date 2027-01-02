@@ -106,13 +106,15 @@ try {
   const session = await ui.locator('meta[name=local-agent-session]').getAttribute('content');
   const page = await context.newPage();
   await page.route(origin + '/**', route => route.fulfill({
-    contentType: 'text/html; charset=utf-8', body: fixture(new URL(route.request().url()).pathname.slice(1))
+    contentType: 'text/html; charset=utf-8', body: route.request().url() === origin + '/demo'
+      ? readFileSync(join(root, 'packages/mv3-adapter/demo/index.html'), 'utf8')
+      : fixture(new URL(route.request().url()).pathname.slice(1))
   }));
   ui.setDefaultTimeout(15000);
   await ui.waitForSelector('#connection[data-ready=true]');
   const ready = async () => {
     await ui.click('#prepare');
-    await ui.waitForFunction(() => document.querySelector('#review').textContent.includes('draft-1') ||
+    await ui.waitForFunction(() => document.querySelector('#review').textContent.includes('Bản nháp draft-') ||
       document.querySelector('#notice').textContent);
     assert.equal(await ui.textContent('#notice'), '');
   };
@@ -121,12 +123,127 @@ try {
       document.querySelector('#status').textContent.includes(expected), expected, { timeout: 20000 });
     assert.equal(await ui.textContent('#notice'), '');
   };
+  assert.equal((await post('/api/v6/record-start', { profile })).status, 403);
+  const valid = () => ui.waitForSelector('#validation[data-ok=true]');
+  const record = async (mode, demo = false) => {
+    await page.goto(origin + '/' + (demo ? 'demo' : mode));
+    if (demo) await page.selectOption('#mode', mode);
+    await ui.click('#record');
+    await ui.waitForSelector('#recording');
+    assert.equal(await ui.isEnabled('#prepare'), false);
+    assert.equal(await page.getAttribute('section', 'data-wf-stage'), 'EDIT');
+  };
+  const clickTo = async stage => {
+    await page.locator('section button').first().click();
+    await page.waitForSelector('[data-wf-stage="' + stage + '"]');
+  };
+  const recorded = {};
+  for (const mode of ['direct', 'indirect']) {
+    const original = await ui.inputValue('#workflow');
+    await record(mode, true);
+    const blocked = await post('/api/run', { profile, name: 'wait' }, session);
+    assert.match((await blocked.json()).error, /Engine v6/);
+    await page.evaluate(() => {
+      const input = document.createElement('input');
+      input.type = 'password';
+      document.querySelector('section').append(input);
+      const button = document.querySelector('section button');
+      button.addEventListener('click', event => event.stopImmediatePropagation(), { capture: true, once: true });
+      button.dispatchEvent(new MouseEvent('click'));
+    });
+    await page.fill('input[type=password]', 'never-collect-this');
+    if (mode === 'indirect') await clickTo('DETAILS');
+    await clickTo('REVIEW');
+    await clickTo('PUBLISHED');
+    await ui.click('#finish');
+    await ui.waitForSelector('#suggestions');
+    assert.equal(await ui.inputValue('#workflow'), original);
+    assert.equal(await ui.isEnabled('#start'), false);
+    await ui.click('#apply');
+    await valid();
+    const data = JSON.parse(await ui.inputValue('#workflow'));
+    assert.doesNotMatch(JSON.stringify(data), /never-collect-this|draft-1|post-1/);
+    const stages = mode === 'direct' ? ['EDIT','REVIEW','PUBLISHED'] : ['EDIT','DETAILS','REVIEW','PUBLISHED'];
+    assert.deepEqual(data.steps.map(s => s.precondition.stage), stages.slice(0,-1));
+    assert.deepEqual(data.steps.map(s => s.postcondition.semanticMarker), stages.slice(1).map(s => s + '-panel'));
+    assert.deepEqual(data.steps.map(s => s.action.target.names[0]), mode === 'direct' ? ['Tiếp','Đăng'] : ['Tiếp','Tiếp','Đăng']);
+    assert.equal(data.steps.at(-1).action.effect, 'irreversible');
+    recorded[mode] = data;
+    console.log('Recorded manual transitions', mode, data.steps.length);
+  }
+  await ui.click('#clone');
+  await ui.waitForSelector('#steps [data-error=true]');
+  assert.equal(await ui.isEnabled('#prepare'), false);
+  await ui.click('#up');
+  await ui.click('#down');
+  await ui.click('#remove');
+  await valid();
+  await ui.click('#steps button >> nth=0');
+  await ui.fill('#marker', '');
+  await ui.waitForSelector('#marker[aria-invalid=true]');
+  await ui.click('#save');
+  await ui.reload();
+  await ui.waitForSelector('#connection[data-ready=true]');
+  await ui.click('#load');
+  await ui.waitForSelector('#marker[aria-invalid=true]');
+  assert.equal(await ui.isEnabled('#prepare'), false);
+  await ui.fill('#marker', 'DETAILS-panel');
+  await valid();
+  assert.deepEqual(JSON.parse(await ui.inputValue('#workflow')), recorded.indirect);
+  await page.goto(origin + '/demo');
+  await page.selectOption('#mode', 'indirect');
+  await ui.fill('#intent', await page.inputValue('#intent'));
+  await ready();
+  await ui.check('#approve');
+  await ui.fill('#stepId', 'fix-id');
+  await valid();
+  assert.equal(await ui.isChecked('#approve'), false);
+  assert.equal(await ui.isEnabled('#start'), false);
+  await ui.fill('#stepId', 'details');
+  await ready();
+  await ui.check('#approve');
+  await ui.click('#start');
+  await finished('SUCCEEDED');
+  assert.equal(await page.getAttribute('section', 'data-wf-stage'), 'PUBLISHED');
+  assert.equal(await page.getAttribute('section', 'data-wf-intent'), await ui.inputValue('#intent'));
+  await record('direct');
+  await ui.click('#cancel');
+  await ui.waitForSelector('#recording', { state: 'hidden' });
+  assert.equal(await ui.isVisible('#suggestions'), false);
+  await record('duplicate');
+  await clickTo('REVIEW');
+  await ui.click('#finish');
+  await ui.click('#apply');
+  await ui.waitForSelector('#names[aria-invalid=true]');
+  await record('direct');
+  await page.evaluate(() => {
+    // A rerender and an unrelated marker on the SAME stage are insufficient.
+    const root = document.querySelector('section');
+    root.onclick = () => {
+      const node = root.querySelector('button');
+      node.replaceWith(node.cloneNode(true));
+      root.querySelector('h2').dataset.wfMarker = 'toast';
+    };
+  });
+  await clickTo('EDIT');
+  await ui.click('#finish');
+  await ui.click('#apply');
+  await ui.waitForSelector('#after[aria-invalid=true]');
+  assert.equal(await ui.inputValue('#marker'), '');
+  assert.equal(await ui.isEnabled('#prepare'), false);
+  await record('direct');
+  await page.evaluate(() => { document.querySelector('section').dataset.wfEntity = 'draft-2'; });
+  await ui.click('#finish');
+  await ui.waitForSelector('#notice:not(:empty)');
+  assert.equal(await ui.isVisible('#suggestions'), false);
+  console.log('Draft, approval reset, ambiguous button, rerender and wrong entity guards passed');
   for (const mode of ['direct', 'indirect', 'duplicate', 'opaque']) {
     await page.goto(origin + '/' + mode);
     await ui.selectOption('#layout', mode === 'indirect' ? 'indirect' : 'direct');
     await ui.fill('#intent', mode);
-    const input = JSON.parse(await ui.inputValue('#workflow'));
+    const input = recorded[mode] ?? JSON.parse(await ui.inputValue('#workflow'));
     if (mode === 'opaque') input.steps.at(-1).policy = { deadlineMs: 3000, maxAttempts: 1 };
+    await ui.click('#raw');
     await ui.fill('#workflow', JSON.stringify(input));
     await ready();
     assert.equal(await ui.isEnabled('#start'), false);
@@ -151,6 +268,7 @@ try {
     assert.deepEqual(observed, { clicks, wrong: 0 });
     console.log('MV3 v6 fixture passed', mode, clicks.length, 'clicks');
   }
+  await ui.click('#visual');
   await ui.setViewportSize({ width: 375, height: 800 });
   assert.ok(await ui.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const legacy = await post('/api/run', { profile, name: 'wait' }, session);

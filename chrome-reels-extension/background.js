@@ -337,7 +337,7 @@ async function poll() {
       try { await pageMessage(lastPick.tabId, { type: 'cancelPicker', id: lastPick.id }); } catch { /* The picked tab may have navigated. */ }
       lastPick = null;
     }
-    const next = await call('/next', { stepProtocol: 2, workerId, bridgeVersion: 5, engineV6: 1 }, client);
+    const next = await call('/next', { stepProtocol: 2, workerId, bridgeVersion: 5, engineV6: 1, recorderV6: 1 }, client);
     if (next.v6) {
       try { await runV6Command(next.v6, client, workerId, call); }
       finally { setTimeout(() => { void poll(); }, 60); }

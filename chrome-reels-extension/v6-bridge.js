@@ -3,21 +3,95 @@
 function v6Document(command) {
   if (Date.now() >= command.expiresAt || location.origin !== command.origin ||
       window.origin !== command.origin) throw Error('Invalid document');
-  const roots = [...document.querySelectorAll('[data-testid]')].filter(el => el.dataset.testid === command.scope);
-  if (roots.length > 1) throw Error('Ambiguous scope');
-  const root = roots[0];
   const visible = el => el.getClientRects().length > 0 &&
     el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
     !el.closest('[aria-hidden="true"],[inert],[hidden]');
-  if (!root || !visible(root)) return command.kind === 'dispatch' ? 'not_sent' : null;
+  const normalize = text => text.trim().replace(/\s+/g, ' ');
+  const name = el => {
+    const labels = el.getAttribute('aria-labelledby');
+    if (labels) return normalize(labels.split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' '));
+    return normalize(el.getAttribute('aria-label') || el.innerText || '');
+  };
+  const markers = root => [...root.querySelectorAll('[data-wf-marker]')]
+    .filter(el => visible(el) && el.closest('[data-wf-entity]') === root)
+    .map(el => el.dataset.wfMarker);
+  const buttons = root => [...root.querySelectorAll('button,[role="button"]')].filter(el =>
+    el instanceof HTMLElement && (!el.hasAttribute('role') || el.getAttribute('role') === 'button') &&
+    el.closest('[data-wf-entity]') === root && visible(el));
+  const findRoot = () => {
+    const roots = [...document.querySelectorAll('[data-testid]')].filter(el => el.dataset.testid === command.scope);
+    if (roots.length !== 1 || !visible(roots[0])) return null;
+    return roots[0];
+  };
+
+  if (command.kind === 'record-stop') {
+    const session = globalThis.__workflowV6Recorder;
+    if (!session || session.id !== command.recordingId) return null;
+    return session.finish(command.discard);
+  }
+  const root = findRoot();
+  if (!root) return command.kind === 'dispatch' ? 'not_sent' : null;
   const { wfEntity: entityKey, wfStage: stage, wfReceipt: id } = root.dataset;
   if (command.kind === 'probe') return { entityKey, stage };
-  const snapshot = {
-    entityKey, stage,
-    markers: [...root.querySelectorAll('[data-wf-marker]')]
-      .filter(el => visible(el) && el.closest('[data-wf-entity]') === root)
-      .map(el => el.dataset.wfMarker)
-  };
+  if (command.kind === 'record-start') {
+    const { recordUntil, recordingId } = command;
+    if (!recordingId || entityKey !== command.entityKey || !stage ||
+        !Number.isFinite(recordUntil) || recordUntil <= Date.now() || recordUntil - Date.now() > 120000) return false;
+    globalThis.__workflowV6Recorder?.finish(true);
+    const steps = [];
+    const validText = text => typeof text === 'string' && text.length > 0 && text.length <= 256 &&
+      text.trim() === text && !/[\x00-\x1f]/.test(text);
+    let pending;
+    // Sample at the next trusted interaction or explicit stop, after the SPA has had
+    // time to render. A new button node, label, toast or URL is never stage evidence.
+    function settle(current) {
+      if (!pending) return;
+      const { step, previous } = pending;
+      pending = null;
+      step.after = validText(current.dataset.wfStage) ? current.dataset.wfStage : null;
+      const added = markers(current).filter(key => key && !previous.has(key));
+      if (step.after && step.after !== step.before && added.length === 1 && validText(added[0])) step.marker = added[0];
+    }
+    function finish(discard) {
+      clearTimeout(timer);
+      window.removeEventListener('click', capture, true);
+      window.removeEventListener('pagehide', cancel);
+      delete globalThis.__workflowV6Recorder;
+      if (discard || Date.now() >= recordUntil) return null;
+      const current = findRoot();
+      if (current?.dataset.wfEntity !== entityKey) return null;
+      settle(current);
+      return steps;
+    }
+    function cancel() { finish(true); }
+    function capture(event) {
+      if (!event.isTrusted) return;
+      const current = findRoot();
+      if (Date.now() >= recordUntil || current?.dataset.wfEntity !== entityKey) return cancel();
+      settle(current);
+      const node = event.target instanceof Element && event.target.closest('button,[role="button"]');
+      if (!node || !current.contains(node) || node.closest('[contenteditable],input,textarea,select') ||
+          node.querySelector('input,textarea,select,[contenteditable]') ||
+          node.matches(':disabled') || node.closest('[aria-disabled="true"]')) return;
+      const operation = node.dataset.wfAction;
+      if (!['navigate', 'publish'].includes(operation)) return;
+      const candidates = buttons(current);
+      if (!candidates.includes(node)) return;
+      if (steps.length >= 32) return cancel();
+      const label = name(node);
+      if (!validText(label) || !validText(current.dataset.wfStage)) return cancel();
+      const unique = candidates.filter(el => name(el) === label).length === 1;
+      const step = { operation, name: label, unique, before: current.dataset.wfStage, after: null, marker: null };
+      steps.push(step);
+      pending = { step, previous: new Set(markers(current)) };
+    }
+    const timer = setTimeout(cancel, recordUntil - Date.now());
+    globalThis.__workflowV6Recorder = { id: recordingId, finish };
+    window.addEventListener('click', capture, true);
+    window.addEventListener('pagehide', cancel, { once: true });
+    return true;
+  }
+  const snapshot = { entityKey, stage, markers: markers(root) };
   if (id) snapshot.receipt = {
     id, intentId: root.dataset.wfIntent, stepId: root.dataset.wfStep, entityKey: root.dataset.wfReceiptEntity
   };
@@ -25,15 +99,7 @@ function v6Document(command) {
   const { type, target } = command.action;
   if (target.scope !== command.scope || target.role !== 'button' || !target.unique ||
       !['click', 'publish'].includes(type)) throw Error('Unsupported operation');
-  const normalize = text => text.trim().replace(/\s+/g, ' ');
-  const name = el => {
-    const labels = el.getAttribute('aria-labelledby');
-    if (labels) return normalize(labels.split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' '));
-    return normalize(el.getAttribute('aria-label') || el.innerText || '');
-  };
-  const matches = [...root.querySelectorAll('button,[role="button"]')].filter(el =>
-    el instanceof HTMLElement && (!el.hasAttribute('role') || el.getAttribute('role') === 'button') &&
-    el.closest('[data-wf-entity]') === root && visible(el) && target.names.includes(name(el)));
+  const matches = buttons(root).filter(el => target.names.includes(name(el)));
   const node = matches.length === 1 ? matches[0] : null;
   const operation = node?.dataset.wfAction;
   const effect = operation === 'publish' ? 'irreversible' : 'reversible_navigation';
@@ -70,9 +136,11 @@ async function runV6Command(command, client, workerId, call) {
   const correlation = { workerId, commandId: command.commandId };
   let result;
   try {
-    if (command.kind === 'dispatch') {
+    if (command.kind === 'dispatch' || command.kind === 'record-start') {
       const current = await chrome.storage.local.get(['profile', 'clientId']);
       if (current.profile !== client.profile || current.clientId !== client.clientId) return;
+    }
+    if (command.kind === 'dispatch') {
       const claim = await call('/v6/claim', correlation, client);
       if (!claim.ok) return;
     }
@@ -102,7 +170,7 @@ async function runV6Command(command, client, workerId, call) {
     let value = injection.result;
     if (value && command.kind === 'probe') {
       value = { context: { ...context, entityKey: value.entityKey }, stage: value.stage };
-    } else if (value && command.kind !== 'dispatch') {
+    } else if (value && ['observe', 'inspect'].includes(command.kind)) {
       const snapshot = command.kind === 'inspect' ? value.snapshot : value;
       snapshot.context = { ...context, entityKey: snapshot.entityKey };
       delete snapshot.entityKey;

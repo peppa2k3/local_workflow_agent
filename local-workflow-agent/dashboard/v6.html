@@ -4,168 +4,121 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="local-agent-session" content="__LOCAL_AGENT_DASHBOARD_TOKEN__">
-<title>Engine v6 · Workflow Studio</title>
-<style>
-:root{color-scheme:dark;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:#0b1120;color:#edf2ff}
-[hidden]{display:none!important}*{box-sizing:border-box}body{max-width:1200px;margin:auto;padding:24px}a{color:#9ccaff;text-decoration:none}
-header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start}
-section{border:1px solid #293751;border-radius:14px;background:#121c30;padding:20px;min-width:0}
-h1{font-size:26px;margin:18px 0 6px}h2{font-size:17px;margin:0 0 14px}p{color:#b2bfd6;margin:6px 0 16px}
-label{display:block;color:#c7d5eb;font-size:14px}input,select,textarea,button{border:1px solid #3a4a64;border-radius:8px;padding:10px 12px;font:inherit;color:inherit;background:#0b1426;max-width:100%}
-input:not([type=checkbox]),select,textarea{display:block;width:100%;margin:5px 0 12px}
-textarea,pre,code{font:13px/1.55 Consolas,monospace}textarea{resize:vertical;min-height:240px}
-button{cursor:pointer;background:#283a55;font-weight:600}button:not(:disabled):hover{filter:brightness(1.2)}button:disabled{opacity:.46;cursor:default}
-#start{background:#69e0bf;color:#0a2332}#stop{color:#ffb3b3}#connection{border-radius:20px;padding:5px 12px;background:#172942;color:#b9cff3}
-#connection[data-ready=true]{color:#80eed0;background:#133934}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
-#review,pre{white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px;background:#0b1426;padding:14px;color:#cee0ff}
-#approval{margin:14px 0;color:#f9cc81}#notice{white-space:pre-wrap;overflow-wrap:anywhere;color:#ffbd95;margin:10px 0}
-#status{font-weight:600;color:#8fe7d2;margin:15px 0 5px}hr{border:none;border-top:1px solid #30405b;margin:18px 0}
-@media(max-width:800px){body{padding:14px}main{grid-template-columns:1fr}section{padding:14px}}
-@media(max-width:460px){.grid{grid-template-columns:1fr}}
-</style></head>
+<title>Biên tập kịch bản · Workflow Studio v6</title>
+<link rel="stylesheet" href="/v6/editor.css">
+<script src="/v6/editor.js" defer></script>
+</head>
 <body>
-<header><a href="/">← Workflow Studio</a><span id="connection">Đang kiểm tra extension…</span></header>
-<h1>Thử nghiệm Engine v6</h1>
-<p>Chỉ dùng với ứng dụng có khai báo stage và mã bản nháp. Kiểm tra đúng cửa sổ Chrome trước khi chạy.</p>
+<header>
+  <a href="/">← Workflow Studio</a>
+  <span id="connection" role="status">Đang kiểm tra extension…</span>
+</header>
 <main>
-<section>
-<h2>1. Chọn đích và kịch bản</h2>
-<fieldset id="fields" style="border:0;padding:0;margin:0;min-width:0">
-<div class="grid">
-<label>Chrome profile<select id="profile"></select></label>
-<label>Origin được phép<select id="origin"></select></label>
-<label>Tab ID (tùy chọn)<input type="number" min="0" id="tab" placeholder="Tự chọn nếu chỉ có một tab"></label>
-<label>Frame ID<input type="number" id="frame" min="0" value="0"></label>
+<div class="row">
+  <h1>Biên tập kịch bản <small>v6</small></h1>
+  <span id="validation" role="status">Đang kiểm tra…</span>
 </div>
-<label>Mã yêu cầu (intentId)<input id="intent" spellcheck="false"></label>
-<p>Dùng lại mã cũ và đúng JSON khi cần đối soát. Chỉ đổi mã cho một tác vụ mới.</p>
-<label>Mẫu chuyển màn hình<select id="layout"><option value="direct">Trực tiếp · Tiếp → Đăng</option><option value="indirect">Gián tiếp · Tiếp → Tiếp → Đăng</option></select></label>
-<label>Kịch bản JSON v6<textarea id="workflow" spellcheck="false" rows="13"></textarea></label>
+<section id="recording" hidden>
+  <h2>Đang ghi thao tác</h2>
+  <p id="recordInfo"></p>
+  <div class="group"><button id="finish">Dừng và xem gợi ý</button><button id="cancel">Hủy ghi</button></div>
+</section>
+<section id="suggestions" hidden>
+  <h2>Gợi ý từ phiên ghi</h2>
+  <ol id="proposals"></ol>
+  <p>Kiểm tra từng chuyển đổi. Áp dụng sẽ thay toàn bộ kịch bản đang sửa. Hãy đưa trang về màn hình đầu trước khi chạy.</p>
+  <div class="group"><button id="apply">Áp dụng vào trình sửa</button><button id="dismiss">Bỏ gợi ý</button></div>
+</section>
+<fieldset id="fields" disabled>
+  <section class="target">
+    <div class="grid">
+      <label>Chrome profile<select id="profile"></select></label>
+      <label>Origin được phép<select id="origin"></select></label>
+      <label>Tab ID<input type="number" min="0" id="tab" placeholder="Tự chọn nếu chỉ có một tab"></label>
+      <label>Frame ID<input type="number" id="frame" min="0" value="0"></label>
+    </div>
+    <div class="recorder">
+      <label>Vùng ghi (data-testid)<input id="scope" value="draft-dialog" maxlength="256" spellcheck="false"></label>
+      <button id="record" disabled><i></i>Ghi thao tác</button>
+      <p id="recordHint">Chỉ ghi nút của trang thử nghiệm. Thao tác bạn bấm có hiệu lực thật, kể cả Đăng.</p>
+    </div>
+  </section>
+  <div class="toolbar row">
+    <div class="group">
+      <select id="layout" aria-label="Chọn mẫu kịch bản">
+        <option value="direct">Mẫu · Tiếp → Đăng</option>
+        <option value="indirect">Mẫu · Tiếp → Tiếp → Đăng</option>
+        <option value="blank">Kịch bản trống</option>
+        <option value="custom" disabled>Đang chỉnh sửa</option>
+      </select>
+      <div class="switch">
+        <button id="visual" aria-pressed="true">Từng bước</button>
+        <button id="raw" aria-pressed="false">JSON</button>
+      </div>
+    </div>
+    <div class="group">
+      <span id="saved" role="status"></span>
+      <button id="load" disabled>Mở nháp</button>
+      <button id="save">Lưu nháp</button>
+    </div>
+  </div>
+  <section id="canvas">
+    <aside>
+      <div class="row"><h2>Trình tự <small id="count"></small></h2><button id="add">+ Thêm bước</button></div>
+      <ol id="steps" aria-label="Danh sách bước"></ol>
+    </aside>
+    <div id="inspector">
+      <div class="row">
+        <h2 id="heading">Chi tiết bước</h2>
+        <div class="group">
+          <button id="up" aria-label="Chuyển lên">↑</button>
+          <button id="down" aria-label="Chuyển xuống">↓</button>
+          <button id="clone">Nhân đôi</button><button class="danger" id="remove">Xóa</button>
+        </div>
+      </div>
+      <div id="properties" class="grid">
+        <label>Mã bước<input id="stepId" data-key="stepId" maxlength="128"></label>
+        <label>Thao tác<select id="type" data-key="action.type">
+          <option value="click">Chuyển màn hình</option><option value="publish">Đăng · cần duyệt</option>
+        </select></label>
+        <label>Vùng nút (data-testid)<input id="targetScope" data-key="action.target.scope" maxlength="256"></label>
+        <label>Tên nút, mỗi dòng một tên<textarea id="names" data-key="action.target.names" rows="2"></textarea></label>
+        <label>Màn hình trước<input id="before" data-key="precondition.stage" maxlength="256"></label>
+        <label>Màn hình sau<input id="after" data-key="postcondition.stage" maxlength="256"></label>
+        <label class="wide">Dấu hiệu mới sau khi bấm (data-wf-marker)<input id="marker" data-key="postcondition.semanticMarker" maxlength="256"></label>
+        <label>Thời hạn (ms)<input type="number" id="deadline" data-key="policy.deadlineMs" min="1" max="120000"></label>
+        <label>Số lần thử tối đa<select id="attempts" data-key="policy.maxAttempts">
+          <option value="1">1 lần</option><option value="2">2 lần</option>
+        </select></label>
+      </div>
+      <p id="empty" hidden>Thêm bước đầu tiên hoặc ghi thao tác trên trang thử nghiệm.</p>
+      <div id="issues"></div>
+    </div>
+  </section>
+  <section id="json" hidden>
+    <label>Kịch bản JSON v6<textarea id="workflow" spellcheck="false" rows="18"></textarea></label>
+    <p id="jsonIssues"></p>
+  </section>
+  <p class="help">Lưu nháp giữ một bản trên trình duyệt này cho mỗi profile và origin. Mã yêu cầu và quyền Đăng không được lưu.</p>
+  <div class="row binding">
+    <label>Mã yêu cầu (intentId)<input id="intent" spellcheck="false"></label>
+    <p>Giữ mã và kịch bản cũ khi đối soát. Dùng mã mới cho tác vụ mới.</p>
+    <button id="prepare" disabled>Kiểm tra trên Chrome</button>
+  </div>
 </fieldset>
-<button id="prepare" disabled>Kiểm tra trên Chrome</button>
 <div id="notice" role="alert"></div>
-</section>
-<section>
-<h2>2. Xác minh trước khi chạy</h2>
-<div id="review">Chưa kiểm tra đích. Bước kiểm tra chỉ đọc trạng thái trang.</div>
-<label id="approval" hidden><input type="checkbox" id="approve"> Tôi cho phép thực hiện bước Đăng trên bản nháp đã kiểm tra.</label>
-<div class="row" style="margin-top:16px"><button id="start" disabled>Chạy kịch bản</button><button id="stop" disabled>Dừng</button></div>
-<hr>
-<h2>3. Kết quả trên profile</h2>
-<div id="status" role="status">Chưa chạy</div>
-<pre id="trace">Chưa có dữ liệu</pre>
-</section>
+<div class="results">
+  <section>
+    <h2>Xác minh trước khi chạy</h2>
+    <div id="review">Chưa kiểm tra đích. Bước kiểm tra chỉ đọc trạng thái trang.</div>
+    <label id="approval" hidden><input type="checkbox" id="approve"> Tôi cho phép thực hiện bước Đăng trên bản nháp đã kiểm tra.</label>
+    <div class="group"><button id="start" disabled>Chạy kịch bản</button><button class="danger" id="stop" disabled>Dừng</button></div>
+  </section>
+  <section>
+    <div class="row"><h2>Kết quả trên profile</h2><span id="status" role="status">Chưa chạy</span></div>
+    <pre id="trace">Chưa có dữ liệu</pre>
+  </section>
+</div>
 </main>
-<script>
-const byId = id => document.getElementById(id);
-const token = document.querySelector('meta[name=local-agent-session]').content;
-const profile = byId('profile'), editor = byId('workflow'), prepare = byId('prepare');
-const start = byId('start'), stop = byId('stop'), approve = byId('approve'), intent = byId('intent');
-const errors = {
-  bridge_unavailable: 'Chưa thấy bridge v6. Kiểm tra ID extension, profile và tải lại extension.',
-  origin_not_allowed: 'Origin chưa được phép.', profile_busy: 'Profile đang bận.',
-  target_unavailable: 'Kiểm tra tab, frame, vùng bản nháp và dữ liệu stage.',
-  bridge_error: 'Không đọc được đích. Nếu mở nhiều tab cùng origin, hãy nhập Tab ID.',
-  pending_intent: 'Cần đối soát mã yêu cầu trước đó.', stale_preview: 'Kết quả xem trước đã hết hạn. Hãy kiểm tra lại.',
-  call_interrupted: 'Extension chưa trả lời kịp. Kiểm tra lại kết nối.',
-  resume_required: 'Đã đối soát. Kiểm tra lại trước khi chạy các bước còn lại.'
-};
-let prepared, execution, connected = false, busy = false, loading = false;
-function reset() {
-  prepared = null;
-  approve.checked = false;
-  byId('approval').hidden = true;
-  byId('review').textContent = 'Hãy kiểm tra lại đích trước khi chạy.';
-  start.textContent = 'Chạy kịch bản';
-  buttons();
-}
-function buttons() {
-  prepare.disabled = busy || !connected || !!execution;
-  start.disabled = busy || !connected || !!execution || !prepared || (prepared.publish && !approve.checked);
-  stop.disabled = !execution || busy;
-  byId('fields').disabled = busy || !!execution;
-}
-function sample() {
-  const stages = byId('layout').value === 'indirect' ? ['EDIT','DETAILS','REVIEW','PUBLISHED'] : ['EDIT','REVIEW','PUBLISHED'];
-  const steps = stages.slice(1).map((stage, i) => {
-    const publish = stage === 'PUBLISHED';
-    return {
-      stepId: stage.toLowerCase(),
-      action: { type: publish ? 'publish' : 'click', effect: publish ? 'irreversible' : 'reversible_navigation',
-        target: { scope: 'draft-dialog', role: 'button', names: publish ? ['Đăng','Publish'] : ['Tiếp','Next'], unique: true } },
-      precondition: { stage: stages[i] }, postcondition: { stage, semanticMarker: stage + '-panel' }
-    };
-  });
-  editor.value = JSON.stringify({ schemaVersion: 6, steps }, null, 2);
-}
-async function api(path, body) {
-  const response = await fetch('/api/v6/' + path, { method: 'POST', headers: {
-    'Content-Type':'application/json','X-Local-Agent-Session':token }, body: JSON.stringify({ profile:profile.value, ...body }) });
-  const data = await response.json();
-  if (!response.ok) throw Error(errors[data.error] || data.error);
-  return data;
-}
-function notice(error) { byId('notice').textContent = error.message; }
-async function refresh() {
-  if (loading || !profile.value) return;
-  const selected = profile.value;
-  loading = true;
-  try {
-    const state = await api('status');
-    if (selected !== profile.value) return;
-    if (!byId('origin').options.length) for (const origin of state.origins) byId('origin').add(new Option(origin, origin));
-    connected = state.connected;
-    byId('connection').dataset.ready = String(connected);
-    byId('connection').textContent = connected ? 'MV3 đã kết nối' : 'Chưa kết nối MV3';
-    execution = state.executionId;
-    const result = state.result;
-    byId('status').textContent = state.running ? 'Đang chạy · ' + state.intentId :
-      state.pending ? 'Chờ đối soát · ' + state.pending.intentId + ' · ' + state.pending.stepId :
-      result ? result.status + ' · ' + (errors[result.reason] || result.reason) : 'Chưa chạy';
-    byId('trace').textContent = result ? result.trace.map(item =>
-      item.elapsedMs + ' ms   ' + item.stepId + '   ' + item.phase).join('\n') || result.reason : 'Chưa có dữ liệu';
-  } catch (error) { connected = false; notice(error); }
-  finally { loading = false; buttons(); }
-}
-async function action(fn) {
-  busy = true; buttons(); byId('notice').textContent = '';
-  try { await fn(); } catch (error) { notice(error); }
-  finally { busy = false; buttons(); await refresh(); }
-}
-byId('fields').addEventListener('input', reset);
-byId('layout').onchange = () => { reset(); sample(); };
-profile.onchange = () => { connected = false; reset(); refresh(); };
-approve.onchange = buttons;
-prepare.onclick = () => action(async () => {
-  reset();
-  const tab = byId('tab').value;
-  const info = await api('prepare', {
-    origin:byId('origin').value, frameId:Number(byId('frame').value), ...(tab ? {tabId:Number(tab)} : {}),
-    intentId:intent.value, workflow:JSON.parse(editor.value)
-  });
-  if (!info.ok) throw Error(info.issues.map(issue => issue.path + ' · ' + issue.code).join('\n'));
-  prepared = info;
-  const c = info.context;
-  byId('review').textContent = [c.profile, c.origin, 'Tab ' + c.tabId + ' · Frame ' + c.frameId,
-    'Bản nháp ' + c.entityKey, 'Màn hình ' + info.stage, 'Mã yêu cầu ' + intent.value].join('\n');
-  byId('approval').hidden = !info.publish;
-  start.textContent = info.reconcile ? 'Chỉ đối soát' : 'Chạy kịch bản';
-});
-start.onclick = () => action(async () => {
-  const ticket = prepared.ticket, approvePublish = approve.checked;
-  reset();
-  execution = (await api('start', { ticket, approvePublish })).executionId;
-});
-stop.onclick = () => action(async () => { await api('stop', { executionId:execution }); });
-async function init() {
-  sample(); intent.value = crypto.randomUUID();
-  const response = await fetch('/api/profiles', { headers: { 'X-Local-Agent-Session':token } });
-  const data = await response.json();
-  for (const item of data.profiles) profile.add(new Option(item.name + ' (' + item.directory + ')',item.directory));
-  if (data.profiles.some(p => p.directory === data.defaultProfile)) profile.value = data.defaultProfile;
-  await refresh();
-  setInterval(refresh, 1000);
-}
-init().catch(notice);
-</script></body></html>
+</body>
+</html>

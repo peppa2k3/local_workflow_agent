@@ -16,6 +16,7 @@
     "test:core": "npm test -w @local-workflow/engine-core",
     "build:browser": "npm run build:core && npm run build -w @local-workflow/playwright-adapter",
     "test:core:browser": "npm run build:browser && npm test -w @local-workflow/playwright-adapter",
+    "demo:v6": "node packages/mv3-adapter/demo/server.mjs",
     "build:mv3": "npm run build:core && npm run build -w @local-workflow/mv3-adapter",
     "test:mv3": "npm run build:mv3 && npm test -w @local-workflow/mv3-adapter",
     "test:mv3:browser": "npm run build:mv3 && node tests/v6-mv3.mjs"
