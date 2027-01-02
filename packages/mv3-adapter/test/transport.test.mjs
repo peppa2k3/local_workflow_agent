@@ -218,3 +218,20 @@ test('recording lock expires even if the dashboard goes away', async t => {
   assert.equal(host.active(peer.profile), false);
   await assert.rejects(host.endRecording(session), /stale_recording/);
 });
+
+test('required OCR without explicit local permission is rejected before any extension call', async t => {
+  const host = init(t).open();
+  host.transport.poll({ ...peer, visualV6: 1 });
+  const visualEvidence = { mode: 'required', roi: 'panel', before: 'Editing', after: 'Review' };
+  await assert.rejects(host.prepare({ ...input, workflow: plan({ ...step(), visualEvidence }) }), /visual_unavailable/);
+  assert.equal(host.status(peer.profile).visualEnabled, false);
+  assert.equal(host.transport.poll(peer), undefined);
+});
+
+test('an older extension cannot silently ignore a required button identifier', async t => {
+  const host = init(t).open();
+  const item = step();
+  item.action.target.testId = 'step-action';
+  await assert.rejects(host.prepare({ ...input, workflow: plan(item) }), /bridge_update_required/);
+  assert.equal(host.transport.poll(peer), undefined);
+});

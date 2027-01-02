@@ -83,6 +83,7 @@
         </select></label>
         <label>Vùng nút (data-testid)<input id="targetScope" data-key="action.target.scope" maxlength="256"></label>
         <label>Tên nút, mỗi dòng một tên<textarea id="names" data-key="action.target.names" rows="2"></textarea></label>
+        <label class="wide">Mã nút ổn định (data-testid, tùy chọn)<input id="buttonId" data-key="action.target.testId" maxlength="128" placeholder="Chỉ tự tìm lại nút đổi tên ở bước điều hướng"></label>
         <label>Màn hình trước<input id="before" data-key="precondition.stage" maxlength="256"></label>
         <label>Màn hình sau<input id="after" data-key="postcondition.stage" maxlength="256"></label>
         <label class="wide">Dấu hiệu mới sau khi bấm (data-wf-marker)<input id="marker" data-key="postcondition.semanticMarker" maxlength="256"></label>
@@ -90,6 +91,26 @@
         <label>Số lần thử tối đa<select id="attempts" data-key="policy.maxAttempts">
           <option value="1">1 lần</option><option value="2">2 lần</option>
         </select></label>
+        <div class="wide vision">
+          <div class="row">
+            <label>Đối chiếu ảnh bằng OCR
+              <select id="vision" data-key="visualEvidence.mode">
+                <option value="">Tắt</option><option value="optional">Bổ sung</option><option value="required">Bắt buộc</option>
+              </select>
+            </label>
+            <span id="visionState"></span>
+          </div>
+          <div id="visionOptions" class="grid" hidden>
+            <label>Vùng công khai (data-wf-visual)<input id="roi" data-key="visualEvidence.roi" maxlength="128"></label>
+            <label>Ngôn ngữ OCR<select id="language" data-key="visualEvidence.language">
+              <option value="eng">Tiếng Anh</option><option value="vie">Tiếng Việt</option><option value="vie+eng">Việt và Anh</option>
+            </select></label>
+            <label>Chữ trước khi bấm<input id="beforeText" data-key="visualEvidence.before" maxlength="80"></label>
+            <label>Chữ sau khi bấm<input id="afterText" data-key="visualEvidence.after" maxlength="80"></label>
+            <label>Điểm tối thiểu (70–100)<input id="minConfidence" type="number" min="70" max="100" data-key="visualEvidence.minConfidence"></label>
+            <p id="visionHint"></p>
+          </div>
+        </div>
       </div>
       <p id="empty" hidden>Thêm bước đầu tiên hoặc ghi thao tác trên trang thử nghiệm.</p>
       <div id="issues"></div>

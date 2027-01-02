@@ -20,4 +20,4 @@ Dự án chạy kịch bản theo từng Chrome profile trên Windows. Máy loca
 
 [Adapter Playwright v6](packages/playwright-adapter/README.md) kiểm tra chuyển màn hình trên trang mô phỏng riêng. Chạy `npm run test:core:browser` sau khi cài Chromium. Lệnh `npm run test:extension` chạy cả kiểm thử MV3 hiện hành và adapter v6.
 
-[Bước 3–4 · Chrome MV3, trình ghi và biên tập v6](packages/mv3-adapter/README.md) có thể bật riêng cho các origin thử nghiệm. Xem cách build, cấu hình ID extension và xử lý bước chờ đối soát trước khi dùng. Chạy `npm run demo:v6` để thử hai mẫu tại máy local.
+[Bước 3–5 · Chrome MV3, trình ghi, biên tập và đối chiếu OCR v6](packages/mv3-adapter/README.md) có thể bật riêng cho các origin thử nghiệm. Xem cách build, cấu hình ID extension và xử lý bước chờ đối soát trước khi dùng. Chạy `npm run demo:v6` để thử hai mẫu tại máy local.

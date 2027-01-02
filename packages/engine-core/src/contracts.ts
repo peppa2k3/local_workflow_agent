@@ -25,6 +25,7 @@ const targetSchema = z.strictObject({
   scope: text,
   role: text,
   names: z.array(text).min(1).max(16).readonly(),
+  testId: id.optional(),
   unique: z.literal(true)
 }).readonly();
 
@@ -43,11 +44,27 @@ const policySchema = z.strictObject({
   maxAttempts: z.number().int().min(1).max(2).default(2)
 }).readonly();
 
+export const normalizeLabel = (value: string) => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+const caption = text.refine(value => value.length <= 80 && !/[\x00-\x1f]/.test(value));
+const visualSchema = z.strictObject({
+  mode: z.enum(['optional', 'required']),
+  roi: id,
+  before: caption,
+  after: caption,
+  language: z.enum(['eng', 'vie', 'vie+eng']).default('eng'),
+  minConfidence: z.number().int().min(70).max(100).default(85)
+}).superRefine((rule, ctx) => {
+  if (normalizeLabel(rule.before) === normalizeLabel(rule.after)) {
+    ctx.addIssue({ code: 'custom', path: ['after'], message: 'visual_change_required' });
+  }
+}).readonly();
+
 export const stepSchema = z.strictObject({
   stepId: id,
   action: actionSchema,
   precondition: z.strictObject({ stage: text }).readonly(),
   postcondition: z.strictObject({ stage: text, semanticMarker: text }).readonly(),
+  visualEvidence: visualSchema.optional(),
   policy: policySchema.prefault({})
 }).superRefine((step, ctx) => {
   if (step.precondition.stage === step.postcondition.stage) {
@@ -65,6 +82,9 @@ export const workflowSchema = z.strictObject({
       ctx.addIssue({ code: 'custom', path: ['steps', i, 'stepId'], message: 'duplicate_step_id' });
     }
     ids.add(step.stepId);
+    if (i > 0 && steps[i - 1]?.postcondition.semanticMarker === step.postcondition.semanticMarker) {
+      ctx.addIssue({ code: 'custom', path: ['steps', i, 'postcondition', 'semanticMarker'], message: 'marker_change_required' });
+    }
     if (i > 0 && steps[i - 1]?.postcondition.stage !== step.precondition.stage) {
       ctx.addIssue({ code: 'custom', path: ['steps', i, 'precondition', 'stage'], message: 'stage_chain_broken' });
     }
@@ -95,6 +115,7 @@ export function compileWorkflow(input: unknown) {
 export const snapshotSchema = z.strictObject({
   context: contextSchema,
   stage: text,
+  obstruction: z.enum(['loading', 'popup']).optional(),
   markers: z.array(text).max(128).readonly(),
   receipt: z.strictObject({ id: text, intentId: id, stepId: id, entityKey: text }).readonly().optional(),
   verdict: z.strictObject({
@@ -106,6 +127,7 @@ export const inspectionSchema = z.strictObject({
   snapshot: snapshotSchema,
   matches: z.number().int().nonnegative(),
   actionable: z.boolean(),
+  locatedBy: z.enum(['name', 'testId']).optional(),
   // The trusted adapter independently classifies the resolved operation.
   effect,
   targetToken: text.optional()

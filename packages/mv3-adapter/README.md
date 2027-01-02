@@ -5,7 +5,7 @@ Bản thử nghiệm kết nối [Core v6](../engine-core/README.md) với exten
 ## Bật trên Windows
 
 1. Chạy `npm ci` rồi `npm run build:mv3` tại gốc repo.
-2. Trong profile Chrome thử nghiệm, mở `chrome://extensions` và nạp hoặc reload thư mục `chrome-reels-extension`. Bản 5.2.0 giữ bridge v5 và hỗ trợ ghi thao tác v6. Sao chép ID hiển thị trong Options.
+2. Trong profile Chrome thử nghiệm, mở `chrome://extensions` và nạp hoặc reload thư mục `chrome-reels-extension`. Bản 5.3.0 giữ bridge v5 và hỗ trợ ghi thao tác v6. Sao chép ID hiển thị trong Options.
 3. Đặt ba biến bên dưới trong file môi trường agent đang sử dụng. Thay các giá trị mẫu. Mỗi origin gồm giao thức, tên miền và cổng nếu có, không chứa đường dẫn, dấu gạch chéo cuối hoặc wildcard. Chỉ thêm ứng dụng đã cho phép tự động hóa.
 4. Khởi động lại bằng `node local-agent.js`. Trong Options chọn đúng profile. Mở trang đích, sau đó vào [Engine v6 trên máy local](http://127.0.0.1:34719/v6). Nếu cần, tải lại trang đích sau khi cập nhật extension.
 
@@ -29,6 +29,41 @@ Có thể thử ngay trên máy local. Dùng `LOCAL_AGENT_V6_ORIGINS=http://127.
 Phiên ghi tối đa 120 giây và 32 nút. Trong lúc ghi, profile bị khóa với v5 và v6. Nếu mất kết nối khi dừng, hãy để phiên hết hạn. Rời document, đổi bản nháp, vượt giới hạn hoặc hủy ghi có thể làm mất bản ghi. Bridge chỉ nghe click thật trên nút được khai báo trong vùng đã chọn. Không ghi phím, giá trị ô nhập hay ảnh màn hình. Tên nút, stage và marker được lấy từ ứng dụng, cần kiểm tra trước khi áp dụng.
 
 Tại click tiếp theo hoặc khi dừng, trình ghi đọc lại stage và các marker đang hiện trong cùng vùng. Chỉ đề xuất marker khi có đúng một marker mới và stage đã đổi. Nút trùng tên hoặc thiếu bằng chứng cần sửa tay trước khi kiểm tra trên Chrome. Việc ghi không thay cho xác minh kết quả khi chạy.
+
+## Bước 5 · Đối chiếu ảnh bằng OCR
+
+Mặc định agent tắt chụp ảnh. Muốn thử OCR trên Windows, cài Tesseract 5 từ nguồn tin cậy, thêm thư mục chứa `tesseract.exe` vào PATH của tiến trình chạy agent, mở lại terminal rồi kiểm tra `tesseract --version` và `tesseract --list-langs`. Demo dùng dữ liệu `eng`. Muốn đọc tiếng Việt cần thêm `vie`. Đặt `LOCAL_AGENT_V6_VISION=1` cùng các biến v6, build lại adapter, reload extension 5.3.0 và khởi động lại agent. Không có dịch vụ OCR từ xa.
+
+Trên trang demo, mỗi màn hình có nhãn chữ công khai riêng. Trong **Từng bước**, chọn **Đối chiếu ảnh bằng OCR → Bắt buộc**, nhập vùng `panel`, chọn tiếng Anh và điền hai nhãn đúng với bước. Thử ngưỡng 80 trên demo. Mặc định của engine là 85. Đây là điểm từ Tesseract, không phải xác suất quy trình thành công.
+
+| Màn hình | Nhãn OCR trên demo |
+| --- | --- |
+| EDIT | Editing |
+| DETAILS | Details |
+| REVIEW | Review |
+| PUBLISHED | Published |
+
+Ví dụ cho bước Tiếp của mẫu trực tiếp. Đặt thuộc tính `visualEvidence` cùng cấp với `action`.
+
+```json
+{
+  "visualEvidence": {
+    "mode": "required",
+    "roi": "panel",
+    "language": "eng",
+    "minConfidence": 80,
+    "before": "Editing",
+    "after": "Review"
+  }
+}
+```
+
+- **Tắt** bỏ thuộc tính này. **Bổ sung** (`optional`) dùng điều kiện trang khi ảnh không có hoặc OCR không chắc. **Bắt buộc** (`required`) cần OCR khớp cả trước và sau. Cả hai chế độ đều dừng nếu OCR đủ điểm nhưng chữ khác dự kiến. Hãy dùng chế độ bắt buộc nếu cần chặn cả trường hợp không đọc được.
+- Chỉ chọn một nhãn văn bản một dòng không nhạy cảm trong đúng vùng, ví dụ `<div data-wf-visual="panel" data-wf-public="true">Review</div>`. Không đánh dấu công khai vùng có tài khoản, nội dung người dùng, thông tin xác thực hoặc trường nhập liệu. Nhãn cần nằm trọn trong viewport của frame chính, rộng 12–512 và cao 10–128 pixel CSS, không bị che hoặc chứa phần tử con. Không chụp iframe, khu vực `data-wf-private` hoặc ô nhập.
+- Extension dùng quyền debugger hiện có để chụp vùng nhỏ trên chính tab đã chọn. Chrome có thể hiển thị thông báo debugger. Ảnh PNG tối đa 48 KiB đi qua loopback đến Tesseract trong bộ nhớ. Agent không lưu ảnh hoặc chữ nhận dạng trong journal và trace. Nhãn kỳ vọng do người dùng nhập vẫn là một phần của JSON đã lưu. Chỉ dùng trên ứng dụng thử nghiệm được tin cậy.
+- Tesseract đọc một dòng. Engine so khớp toàn bộ dòng sau khi chuẩn hóa Unicode, kiểu chữ và khoảng trắng, giữ nguyên dấu tiếng Việt. Điểm của dòng là điểm thấp nhất trong các từ. Xem `OCR_BEFORE` và `OCR_AFTER` trong kết quả để phân biệt `match`, `visual_unavailable`, `visual_uncertain`, `visual_conflict`.
+- Mỗi lần bấm cần marker mới, duy nhất và đúng màn hình. Dấu hiệu đã xác minh phải còn khi bắt đầu bước kế. Engine chờ trạng thái tải có khai báo trong thời hạn của bước. Nếu có hộp thoại chặn, xử lý trên trang rồi xem lại trạng thái. Khi đã gửi click, chỉ đối soát bằng mã yêu cầu và kịch bản cũ. Chữ hoặc ảnh giống nhau không xác nhận đã Đăng.
+- Có thể nhập mã nút ổn định vào `action.target.testId`. Nếu có mã, tên và mã phải cùng trỏ tới một nút duy nhất. Khi không có tên nào khớp, chỉ bước điều hướng được tìm lại bằng mã duy nhất trong đúng vùng. Xem `LOCATED_BY_TEST_ID` trong trace. Bước Đăng luôn cần đúng tên, phê duyệt và biên nhận.
 
 ## Chạy và đối soát
 
@@ -55,4 +90,4 @@ npx playwright install chromium --no-shell
 npm run test:mv3:browser
 ```
 
-Bài test trình duyệt chạy extension unpacked trong profile tạm, agent loopback có xác thực và trang mô phỏng. Bộ kiểm thử ghi hai mẫu trên trang demo, mở lại bản nháp lỗi, sửa và chạy lại. Các ca khác kiểm tra số click, đích trùng, đổi bản nháp, vẽ lại nút trên cùng màn hình, biên nhận đến muộn, khóa v5 và đường dẫn đối soát.
+Cần Tesseract và dữ liệu tiếng Anh cho bài test OCR trên extension. Bài test trình duyệt chạy extension unpacked trong profile tạm, agent loopback có xác thực và trang mô phỏng. Bộ kiểm thử ghi hai mẫu trên trang demo, mở lại bản nháp lỗi, sửa và chạy lại. Các ca khác kiểm tra số click, đích trùng, đổi bản nháp, vẽ lại nút trên cùng màn hình, biên nhận đến muộn, khóa v5 và đường dẫn đối soát.

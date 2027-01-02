@@ -29,6 +29,7 @@ export const finish = z.strictObject({ profile: label, recordingId: z.uuid(), di
 // Only semantic hints cross the bridge. Never accept a ready-made plan, receipt or approval.
 const observations = z.array(z.strictObject({
   operation: z.enum(['navigate', 'publish']), name: label, unique: z.boolean(),
+  testId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/).optional(),
   before: label, after: label.nullable(), marker: label.nullable()
 })).max(32);
 
@@ -36,7 +37,7 @@ export function suggest(scope: string, input: unknown) {
   const data = observations.safeParse(input);
   if (!data.success) return null;
   const used = new Set<string>();
-  const steps = data.data.map(({ operation, name, unique, before, after, marker }, i) => {
+  const steps = data.data.map(({ operation, name, unique, testId, before, after, marker }, i) => {
     const publish = operation === 'publish';
     const id = after?.toLowerCase();
     let stepId = id && /^[a-z0-9][a-z0-9._:-]{0,127}$/.test(id) ? id : 'step-' + (i + 1);
@@ -49,7 +50,7 @@ export function suggest(scope: string, input: unknown) {
       stepId,
       action: {
         type: publish ? 'publish' : 'click', effect: publish ? 'irreversible' : 'reversible_navigation',
-        target: { scope, role: 'button', names: unique ? [name] : [], unique: true }
+        target: { scope, role: 'button', ...(testId && { testId }), names: unique ? [name] : [], unique: true }
       },
       precondition: { stage: before },
       postcondition: { stage: after ?? '', semanticMarker: after && after !== before ? marker ?? '' : '' }

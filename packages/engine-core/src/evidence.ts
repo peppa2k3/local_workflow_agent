@@ -12,10 +12,15 @@ function sameContext(expected: Context, actual: Context): boolean {
     expected.documentId === actual.documentId && expected.entityKey === actual.entityKey;
 }
 
-export function checkTarget(run: Run, step: Step, target: Inspection) {
+export function checkTarget(run: Run, step: Step, target: Inspection, previousMarker?: string) {
   const { snapshot, matches, actionable, effect, targetToken } = target;
   if (!sameContext(run.context, snapshot.context)) return 'context_changed';
+  if (snapshot.obstruction) return snapshot.obstruction;
   if (snapshot.stage !== step.precondition.stage) return 'wrong_stage';
+  if (previousMarker && snapshot.markers.filter(key => key === previousMarker).length !== 1) return 'previous_marker_lost';
+  if (snapshot.markers.includes(step.postcondition.semanticMarker)) return 'marker_already_present';
+  if (target.locatedBy === 'testId' && (!step.action.target.testId || step.action.type !== 'click' ||
+      step.action.effect !== 'reversible_navigation')) return 'effect_mismatch';
   if (matches > 1) return 'ambiguous_target';
   if (matches === 0 || !actionable || !targetToken) return 'target_unavailable';
   if (effect !== step.action.effect) return 'effect_mismatch';
@@ -26,6 +31,7 @@ export function checkTarget(run: Run, step: Step, target: Inspection) {
 
 export function verifyEvidence(run: Run, step: Step, record: Attempt, after: Snapshot) {
   if (!sameContext(run.context, after.context)) return 'context_changed';
+  if (after.obstruction) return after.obstruction;
   const { receipt, verdict, stage, markers } = after;
   if (verdict) {
     // Only authoritative, attempt-bound negative evidence permits a safe retry.
@@ -33,7 +39,7 @@ export function verifyEvidence(run: Run, step: Step, record: Attempt, after: Sna
         (receipt ? digest(receipt.id) : null) !== record.baselineReceipt) return 'missing_proof';
     return verdict.kind;
   }
-  if (stage !== step.postcondition.stage || !markers.includes(step.postcondition.semanticMarker)) {
+  if (stage !== step.postcondition.stage || markers.filter(key => key === step.postcondition.semanticMarker).length !== 1) {
     return 'missing_proof';
   }
   if (step.action.effect === 'irreversible' &&

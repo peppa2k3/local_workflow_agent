@@ -30,6 +30,7 @@ type Running = { executionId: string; controller: AbortController; intentId: str
 type Options = {
   database: string;
   origins: string[];
+  visual?: boolean;
   isBusy(profile: string): boolean;
 };
 
@@ -39,6 +40,7 @@ function deny(code: string, status = 409): never { throw Object.assign(new Error
 export class Mv3Host {
   readonly transport = new Transport();
   readonly #journal: SqliteJournal;
+  readonly #visual: boolean;
   readonly #origins: Set<string>;
   readonly #isBusy: Options['isBusy'];
   readonly #probing = new Set<string>();
@@ -48,6 +50,7 @@ export class Mv3Host {
   readonly #results = new Map<string, Result>();
 
   constructor(options: Options) {
+    this.#visual = options.visual === true;
     this.#origins = new Set(options.origins);
     if (!this.#origins.size || [...this.#origins].some(origin => !originName.safeParse(origin).success)) {
       deny('invalid_v6_origins', 400);
@@ -71,6 +74,7 @@ export class Mv3Host {
     const recording = this.#recording(profile);
     const peer = this.transport.current(profile);
     return {
+      visualEnabled: this.#visual && peer?.visualV6 === 1,
       connected: Boolean(peer), running: Boolean(run), recorderReady: peer?.recorderV6 === 1,
       recording: recording ? this.#publicRecording(recording) : null,
       executionId: run?.executionId, intentId: run?.intentId,
@@ -163,6 +167,9 @@ export class Mv3Host {
     const scope = workflow.steps[0]!.action.target.scope;
     const pending = this.#journal.pending(profile);
     if (pending && pending.intentId !== intentId) deny('pending_intent');
+    if (!owner.visualV6 && workflow.steps.some(step => step.action.target.testId)) deny('bridge_update_required');
+    if (workflow.steps.some(step => step.visualEvidence?.mode === 'required') &&
+        (!this.#visual || !owner.visualV6 || frameId !== 0)) deny('visual_unavailable');
     const publish = workflow.steps.at(-1)!.action.type === 'publish';
     this.#probing.add(profile);
     try {
@@ -194,7 +201,7 @@ export class Mv3Host {
     this.#runs.set(profile, run);
     this.#results.delete(profile);
     const engine = new StepEngine({
-      adapter: new Mv3Adapter(this.transport, peer), journal: this.#journal,
+      adapter: new Mv3Adapter(this.transport, peer, this.#visual), journal: this.#journal,
       approve: async req => !reconcile && approvePublish && req.intentId === binding.intentId &&
         req.step.stepId === workflow.steps.at(-1)?.stepId
     });

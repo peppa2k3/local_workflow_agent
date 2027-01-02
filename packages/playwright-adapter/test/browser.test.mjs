@@ -1,5 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { StepEngine } from '@local-workflow/engine-core';
 import { SqliteJournal } from '@local-workflow/engine-core/sqlite';
@@ -19,7 +20,8 @@ function html(fault, indirect) {
     <button onclick="window.wrong++">Tiếp</button>
     <section data-testid="draft-dialog" data-wf-entity="draft-1" data-wf-stage="EDIT">
       <h2 data-wf-marker="EDIT-panel">Edit</h2>
-      <button data-wf-action="navigate">Tiếp</button>
+      <div data-wf-public="true" data-wf-visual="panel" style="width:300px;line-height:64px;text-align:center;background:white;color:black;font:bold 32px/64px Arial">Editing</div>
+      <button data-testid="continue" data-wf-action="navigate">Tiếp</button>
     </section>
     <script>
       window.wrong = 0;
@@ -28,6 +30,16 @@ function html(fault, indirect) {
       const marker = root.querySelector('h2');
       const button = root.querySelector('button');
       const fault = ${JSON.stringify(fault)};
+      const label = root.querySelector('[data-wf-visual]');
+      if (fault === 'vietnamese') label.textContent = 'Chỉnh sửa';
+      if (fault === 'private') label.dataset.wfPrivate = 'true';
+      if (fault === 'popup') root.insertAdjacentHTML('beforeend','<div role="alertdialog">Modal</div>');
+      if (fault === 'busy') {
+        root.setAttribute('aria-busy', 'true');
+        setTimeout(() => root.removeAttribute('aria-busy'), 350);
+      }
+      if (fault === 'rename') button.textContent = 'Continue';
+      if (fault === 'conflict') root.insertAdjacentHTML('beforeend','<button data-testid="other">Tiếp</button>');
       if (fault === 'duplicate') root.append(button.cloneNode(true));
       if (fault === 'wrong-draft') root.dataset.wfEntity = 'draft-2';
       if (fault === 'overlay') {
@@ -52,6 +64,8 @@ function html(fault, indirect) {
           if (fault === 'swap') root.dataset.wfEntity = 'draft-2';
           marker.dataset.wfMarker = next + '-panel';
           marker.textContent = next;
+          label.textContent = fault === 'vietnamese' ? 'Xem lại' : fault === 'lie' ? 'Editing' :
+            ({ DETAILS: 'Details', REVIEW: 'Review', PUBLISHED: 'Published' })[next];
           if (fault === 'hidden') marker.hidden = true;
           if (next === 'REVIEW') {
             button.textContent = 'Đăng';
@@ -68,7 +82,7 @@ function html(fault, indirect) {
     </script>`;
 }
 
-async function fixture(t, { indirect = false, fault = '', iframe = false, allowPublish = true } = {}) {
+async function fixture(t, { indirect = false, fault = '', iframe = false, allowPublish = true, allowVisual = false } = {}) {
   const page = await browser.newPage();
   const body = html(fault, indirect);
   await page.route('**/*', route => {
@@ -81,7 +95,7 @@ async function fixture(t, { indirect = false, fault = '', iframe = false, allowP
   const frame = page.frames()[iframe ? 1 : 0];
   const run = { ...binding, context: { ...context, frameId: iframe ? 1 : 0 } };
   const adapter = await PlaywrightAdapter.bind(frame, {
-    context: run.context, scope: 'draft-dialog', allowPublish
+    context: run.context, scope: 'draft-dialog', allowPublish, allowVisual
   });
   const journal = new SqliteJournal(':memory:');
   t.after(async () => {
@@ -176,4 +190,87 @@ test('disabled publication capability cannot be overridden by the workflow', asy
   const { execute, read } = await fixture(t, { allowPublish: false });
   assert.equal((await execute()).status, 'FAILED_BEFORE_DISPATCH');
   assert.deepEqual((await read()).clicks, ['EDIT']);
+});
+
+for (const [fault, success] of [['busy', true], ['popup', false], ['rename', true], ['conflict', false]]) {
+  test('conservative browser guard: ' + fault, async t => {
+    const { input, execute, read } = await fixture(t, { fault });
+    input.steps[0].action.target.testId = 'continue';
+    const result = await execute();
+    assert.equal(result.status === 'SUCCEEDED', success, JSON.stringify(result));
+    if (fault === 'rename') assert.ok(result.trace.some(e => e.phase === 'LOCATED_BY_TEST_ID'));
+    if (fault === 'busy') assert.ok(result.trace.some(e => e.phase === 'WAIT_LOADING'));
+    assert.deepEqual((await read()).clicks, success ? ['EDIT', 'REVIEW'] : []);
+  });
+}
+
+const ocr = spawnSync('tesseract', ['--list-langs'], { encoding: 'utf8' });
+const skip = !process.env.CI && !ocr.stdout?.split(/\s+/).includes('eng') && 'Install local Tesseract with eng';
+const caption = { EDIT: 'Editing', DETAILS: 'Details', REVIEW: 'Review', PUBLISHED: 'Published' };
+for (const [fault, indirect, expected, count] of [
+  ['', false, 'verified', 2], ['', true, 'verified', 3],
+  ['lie', false, 'visual_conflict', 1], ['private', false, 'visual_unavailable', 0]
+]) {
+  test('real cropped OCR: ' + (fault || (indirect ? 'indirect' : 'direct')), { skip }, async t => {
+    const { input, execute, read } = await fixture(t, { fault, indirect, allowVisual: true });
+    for (const step of input.steps) {
+      step.policy.deadlineMs = 8000;
+      step.visualEvidence = {
+        roi: 'panel', mode: 'required', language: 'eng', minConfidence: 80,
+        before: caption[step.precondition.stage], after: caption[step.postcondition.stage]
+      };
+    }
+    const result = await execute();
+    assert.equal(result.reason, expected, JSON.stringify(result));
+    assert.equal((await read()).clicks.length, count);
+    assert.ok(!JSON.stringify(result).includes('Editing'));
+    if (!fault) assert.equal(result.trace.filter(e => e.visual?.status === 'match').length, count * 2);
+  });
+}
+
+test('a public region intersecting an input, even under a transparent overlay, cannot be captured', async t => {
+  const { input, execute, frame, read } = await fixture(t, { allowVisual: true });
+  await frame.evaluate(() => {
+    const rect = document.querySelector('[data-wf-visual]').getBoundingClientRect();
+    const node = document.createElement('input');
+    Object.assign(node.style, { position: 'fixed', top: rect.top + 'px', left: rect.left + 'px', pointerEvents: 'none' });
+    document.body.append(node);
+  });
+  input.steps[0].visualEvidence = { roi: 'panel', mode: 'required', before: 'Editing', after: 'Review' };
+  assert.equal((await execute()).reason, 'visual_unavailable');
+  assert.deepEqual((await read()).clicks, []);
+});
+
+test('OCR disagreement holds the step until a fresh read-only reconciliation, never repeats the click', { skip }, async t => {
+  const { input, execute, read, frame } = await fixture(t, { fault: 'lie', allowVisual: true });
+  input.steps.length = 1;
+  input.steps[0].visualEvidence = { mode: 'required', roi: 'panel', before: 'Editing', after: 'Review', minConfidence: 80 };
+  assert.equal((await execute()).reason, 'visual_conflict');
+  await frame.locator('[data-wf-visual]').evaluate(node => { node.textContent = 'Review'; });
+  const result = await execute();
+  assert.equal(result.status, 'SUCCEEDED', JSON.stringify(result));
+  assert.deepEqual(result.trace.map(e => e.phase), ['RECONCILE_READ_ONLY', 'OCR_AFTER', 'COMMITTED']);
+  assert.deepEqual((await read()).clicks, ['EDIT']);
+});
+
+test('Vietnamese OCR preserves accents on a real transition', {
+  skip: !process.env.CI && !ocr.stdout?.split(/\s+/).includes('vie') && 'Install local Tesseract with vie'
+}, async t => {
+  const { input, execute, read } = await fixture(t, { fault: 'vietnamese', allowVisual: true });
+  input.steps.length = 1;
+  input.steps[0].visualEvidence = {
+    mode: 'required', language: 'vie', roi: 'panel', before: 'Chỉnh sửa', after: 'Xem lại', minConfidence: 80
+  };
+  const result = await execute();
+  assert.equal(result.status, 'SUCCEEDED', JSON.stringify(result));
+  assert.deepEqual((await read()).clicks, ['EDIT']);
+  assert.equal(result.trace.filter(e => e.visual?.status === 'match').length, 2);
+});
+
+test('even an opted-in label is excluded if it looks like an email address', async t => {
+  const { input, execute, read, frame } = await fixture(t, { allowVisual: true });
+  await frame.locator('[data-wf-visual]').evaluate(node => { node.textContent = 'private@example.test'; });
+  input.steps[0].visualEvidence = { mode: 'required', roi: 'panel', before: 'Editing', after: 'Review' };
+  assert.equal((await execute()).reason, 'visual_unavailable');
+  assert.deepEqual((await read()).clicks, []);
 });

@@ -8,7 +8,7 @@ function createV6({ database, workflows, readBody, dashboardAuthorized, port, da
   const extension = 'chrome-extension://' + id;
   const origins = (process.env.LOCAL_AGENT_V6_ORIGINS || '').split(',').map(value => value.trim());
   const { Mv3Host, validateMv3 } = require('@local-workflow/mv3-adapter');
-  const host = new Mv3Host({ database, origins, isBusy(profile) {
+  const host = new Mv3Host({ database, origins, visual: process.env.LOCAL_AGENT_V6_VISION === '1', isBusy(profile) {
     const session = workflows.session(profile);
     return session.running || session.picker.active;
   } });

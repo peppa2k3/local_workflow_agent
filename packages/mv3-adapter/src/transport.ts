@@ -6,13 +6,17 @@ const peer = z.object({
   profile: z.string().min(1).max(256),
   clientId: z.uuid(),
   workerId: z.uuid(),
+  visualV6: z.literal(1).optional(),
   recorderV6: z.literal(1).optional()
 });
 const reply = peer.extend({ commandId: z.uuid() });
 export type Peer = z.output<typeof peer>;
 
 type Command = {
-  kind: 'probe' | 'inspect' | 'dispatch' | 'observe' | 'record-start' | 'record-stop';
+  kind: 'probe' | 'inspect' | 'dispatch' | 'observe' | 'record-start' | 'record-stop' | 'capture';
+  roi?: string;
+  confirmVisual?: boolean;
+  phase?: 'before' | 'after';
   recordingId?: string;
   recordUntil?: number;
   discard?: boolean;
@@ -114,7 +118,9 @@ export class Transport {
 export class Mv3Adapter implements BrowserAdapter {
   readonly #transport: Transport;
   readonly #owner: Peer;
-  constructor(transport: Transport, owner: Peer) {
+  readonly #visual: boolean;
+  constructor(transport: Transport, owner: Peer, visual = false) {
+    this.#visual = visual && owner.visualV6 === 1;
     this.#transport = transport;
     this.#owner = owner;
   }
@@ -125,6 +131,7 @@ export class Mv3Adapter implements BrowserAdapter {
     return this.#transport.request(this.#owner, {
       kind, ...context, scope: req.step.action.target.scope, attemptId: req.attemptId,
       ...(kind === 'observe' ? {} : { action: req.step.action, stage: req.step.precondition.stage }),
+      ...(req.confirmVisual ? { confirmVisual: true } : {}),
       ...(token ? { token } : {})
     }, req.signal, req.remainingMs);
   }
@@ -138,6 +145,18 @@ export class Mv3Adapter implements BrowserAdapter {
     const result = await this.#call(req, 'dispatch', token);
     if (result === 'not_sent') return 'not_sent' as const;
     if (result !== 'sent') throw new Error('unknown_dispatch');
+  }
+
+  async capture(req: Request, phase: 'before' | 'after') {
+    const { profile, ...context } = req.context;
+    const rule = req.step.visualEvidence;
+    if (!this.#visual || !rule || context.frameId !== 0 || profile !== this.#owner.profile) return null;
+    const data = await this.#transport.request(this.#owner, {
+      kind: 'capture', ...context, scope: req.step.action.target.scope, attemptId: req.attemptId,
+      roi: rule.roi, phase, stage: (phase === 'before' ? req.step.precondition : req.step.postcondition).stage
+    }, req.signal, req.remainingMs);
+    if (typeof data !== 'string' || data.length > 65536) return null;
+    return Buffer.from(data, 'base64');
   }
 
   async observe(req: Request) {

@@ -455,4 +455,10 @@ Khi bật [adapter MV3](../../packages/mv3-adapter/README.md), mở `/v6` trên 
 
 Khi kết quả chưa rõ, dùng lại đúng intentId và JSON để chỉ đọc lại trạng thái. Dừng không thu hồi thao tác đã gửi.
 
-Trên extension 5.2.0, **Ghi thao tác** chỉ thu click do người dùng thực hiện trên nút đã khai báo. Chờ từng màn hình ổn định, chọn **Dừng và xem gợi ý** rồi duyệt trước khi áp dụng. Kiểm tra tên nút, stage trước và sau, marker mới và mã bước. Bước Đăng phải đứng cuối và khớp biên nhận. Trình sửa cho phép lưu nháp còn thiếu điều kiện, chặn chạy khi kịch bản có lỗi và yêu cầu kiểm tra lại sau mỗi lần sửa. Dùng `npm run demo:v6` theo [hướng dẫn thử local](../../packages/mv3-adapter/README.md) để tập ghi mà không đăng thật.
+Trên extension 5.3.0, **Ghi thao tác** chỉ thu click do người dùng thực hiện trên nút đã khai báo. Chờ từng màn hình ổn định, chọn **Dừng và xem gợi ý** rồi duyệt trước khi áp dụng. Kiểm tra tên nút, stage trước và sau, marker mới và mã bước. Bước Đăng phải đứng cuối và khớp biên nhận. Trình sửa cho phép lưu nháp còn thiếu điều kiện, chặn chạy khi kịch bản có lỗi và yêu cầu kiểm tra lại sau mỗi lần sửa. Dùng `npm run demo:v6` theo [hướng dẫn thử local](../../packages/mv3-adapter/README.md) để tập ghi mà không đăng thật.
+
+### Đối chiếu bằng chứng v6
+
+Với ứng dụng đã khai báo, mỗi bước cần một marker mới và duy nhất. Chờ `aria-busy="true"`, `data-wf-loading="true"` hoặc progressbar kết thúc. Khi modal chặn, kiểm tra thủ công. Mã nút `action.target.testId` giúp tìm lại nút điều hướng đổi tên khi không có đích cạnh tranh. Không tự sửa đích Đăng.
+
+Bật `LOCAL_AGENT_V6_VISION=1` và chọn OCR trong từng bước để đối chiếu vùng chữ công khai trước và sau thao tác. Xem [cách cài Tesseract, mẫu JSON và giới hạn chụp](../../packages/mv3-adapter/README.md). Kết quả ảnh chưa xác định sau khi bấm ở chế độ bắt buộc cần đối soát, không lặp thao tác.

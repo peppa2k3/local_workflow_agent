@@ -5,6 +5,7 @@ export type Request = Readonly<Run & {
   attemptId: string;
   signal: AbortSignal;
   remainingMs: number;
+  confirmVisual?: true;
 }>;
 
 export interface BrowserAdapter {
@@ -12,6 +13,8 @@ export interface BrowserAdapter {
   inspect(request: Request): Promise<Inspection | null>;
   /** Revalidate the bound token, arm observation and perform at most once. Return not_sent only before invoking any input API. */
   dispatch(request: Request, targetToken: string): Promise<void | 'not_sent'>;
+  /** Capture only a pre-authorized, public label in the bound document. Never persist the bytes. */
+  capture?(request: Request, phase: 'before' | 'after'): Promise<Uint8Array | null>;
   /** Read only, including after reconnect. Never trigger the action here. */
   observe(request: Request, phase: 'after' | 'reconcile'): Promise<Snapshot | null>;
 }
@@ -25,9 +28,11 @@ export type Reason = 'invalid_contract' | 'invalid_run' | 'intent_conflict' | 'p
   | 'context_changed' | 'wrong_stage' | 'ambiguous_target' | 'target_unavailable'
   | 'effect_mismatch' | 'approval_required' | 'resume_required' | 'receipt_already_present'
   | 'invalid_observation' | 'deadline' | 'cancelled' | 'adapter_error' | 'journal_error'
+  | 'marker_already_present' | 'previous_marker_lost' | 'popup' | 'loading'
+  | 'visual_unavailable' | 'visual_uncertain' | 'visual_conflict'
   | 'target_changed' | 'missing_proof' | 'rejected' | 'no_effect' | 'verified' | 'replayed_receipt';
 
-export type Phase = 'OBSERVE_BEFORE' | 'RETRY' | 'PREPARED' | 'DISPATCHING' | 'DISPATCHED' | 'NOT_SENT'
+export type Phase = 'OCR_BEFORE' | 'OCR_AFTER' | 'WAIT_LOADING' | 'LOCATED_BY_TEST_ID' | 'OBSERVE_BEFORE' | 'RETRY' | 'PREPARED' | 'DISPATCHING' | 'DISPATCHED' | 'NOT_SENT'
   | 'OBSERVE_AFTER' | 'RECONCILE_READ_ONLY' | 'COMMITTED' | 'REPLAYED';
 
 export type TraceEvent = {
@@ -35,6 +40,7 @@ export type TraceEvent = {
   attemptId: string;
   phase: Phase;
   elapsedMs: number;
+  visual?: { status: 'match' | 'visual_conflict' | 'visual_uncertain' | 'visual_unavailable'; confidence?: number };
 };
 
 export type Result = {

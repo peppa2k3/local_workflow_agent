@@ -26,7 +26,7 @@ export function step(from = 'EDIT', to = 'REVIEW', type = 'click') {
 
 export const plan = (...steps) => ({ schemaVersion: 6, steps });
 export const publish = () => step('REVIEW', 'PUBLISHED', 'publish');
-export const before = req => ({ context: req.context, stage: req.step.precondition.stage, markers: [] });
+export const before = req => ({ context: req.context, stage: req.step.precondition.stage, markers: [req.step.precondition.stage + '-panel'] });
 export const target = req => ({
   snapshot: before(req), matches: 1, actionable: true,
   effect: req.step.action.effect, targetToken: 'token-' + req.attemptId

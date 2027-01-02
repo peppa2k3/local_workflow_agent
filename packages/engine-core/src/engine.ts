@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { checkVisual, visualBlock } from './vision.js';
 import { Budget } from './budget.js';
 import {
   compileWorkflow, inspectionSchema, issuesOf, runSchema, snapshotSchema,
@@ -12,7 +13,7 @@ import type {
 
 type Decision = Pick<Result, 'status' | 'reason'>;
 type Options = { adapter: BrowserAdapter; journal: Journal; approve?: Approval };
-type Log = (phase: Phase, attemptId: string) => void;
+type Log = (phase: Phase, attemptId: string, visual?: TraceEvent['visual']) => void;
 
 function decision(status: Status, reason: Reason): Decision { return { status, reason }; }
 
@@ -45,15 +46,17 @@ export class StepEngine {
         return { ...base, ...decision('BLOCKED', 'intent_conflict') };
       }
       let result = decision('SUCCEEDED', 'verified');
+      let previousMarker: string | undefined;
       for (const step of compiled.workflow.steps) {
         const { stepId } = step;
         if (mode === 'reconcile' && !this.#options.journal.latest(run.intentId, stepId)) {
           return { ...base, stepId, ...decision('NEEDS_REVIEW', 'resume_required') };
         }
-        const log: Log = (phase, attemptId) => trace.push({
-          stepId, attemptId, phase, elapsedMs: Math.round(performance.now() - started)
+        const log: Log = (phase, attemptId, visual) => trace.push({
+          stepId, attemptId, phase, ...(visual && { visual }), elapsedMs: Math.round(performance.now() - started)
         });
-        result = await this.#execute(run, step, log, stop);
+        result = await this.#execute(run, step, log, previousMarker, stop);
+        previousMarker = step.postcondition.semanticMarker;
         if (result.status !== 'SUCCEEDED') return { ...base, ...result, stepId };
       }
       return { ...base, ...result };
@@ -64,7 +67,7 @@ export class StepEngine {
     }
   }
 
-  async #execute(run: Run, step: Step, log: Log, stop?: AbortSignal): Promise<Decision> {
+  async #execute(run: Run, step: Step, log: Log, previousMarker: string | undefined, stop?: AbortSignal): Promise<Decision> {
     const { journal, adapter, approve } = this.#options;
     const { intentId, context } = run;
     const { stepId, policy } = step;
@@ -90,11 +93,21 @@ export class StepEngine {
       for (let attempt = 1; attempt <= policy.maxAttempts; attempt++) {
         const attemptId = randomUUID();
         log('OBSERVE_BEFORE', attemptId);
-        const raw = await budget.call(() => adapter.inspect(request(attemptId)));
-        const inspected = inspectionSchema.nullable().safeParse(raw);
+        const inspect = async () => inspectionSchema.nullable().safeParse(
+          await budget.call(() => adapter.inspect(request(attemptId))));
+        let inspected = await inspect();
+        let waiting = false;
+        while (inspected.success && inspected.data &&
+               checkTarget(run, step, inspected.data, previousMarker) === 'loading') {
+          if (!waiting) log('WAIT_LOADING', attemptId);
+          waiting = true;
+          if (budget.remaining() <= 120) return decision('FAILED_BEFORE_DISPATCH', 'loading');
+          await budget.pause(100);
+          inspected = await inspect();
+        }
         if (!inspected.success) return decision('BLOCKED', 'invalid_observation');
         const target = inspected.data;
-        const check = target ? checkTarget(run, step, target) : 'target_unavailable';
+        const check = target ? checkTarget(run, step, target, previousMarker) : 'target_unavailable';
         if (check === 'target_unavailable') {
           if (!mayRetry(step, attempt, check)) return decision('FAILED_BEFORE_DISPATCH', check);
           log('RETRY', attemptId);
@@ -104,6 +117,13 @@ export class StepEngine {
         if (check !== 'ready') return decision('NEEDS_REVIEW', check);
         if (!target?.targetToken) return decision('BLOCKED', 'invalid_observation');
         const token = target.targetToken;
+        if (target.locatedBy === 'testId') log('LOCATED_BY_TEST_ID', attemptId);
+        if (step.visualEvidence) {
+          const visual = await budget.call(() => checkVisual(adapter, request(attemptId), 'before'));
+          log('OCR_BEFORE', attemptId, visual);
+          const block = visualBlock(step.visualEvidence, visual);
+          if (block) return decision('NEEDS_REVIEW', block);
+        }
         if (step.action.effect === 'irreversible' &&
             (!approve || await budget.call(() => approve(request(attemptId))) !== true)) {
           return decision('BLOCKED', 'approval_required');
@@ -122,7 +142,8 @@ export class StepEngine {
         try {
           const sent = await budget.call(() => {
             log('DISPATCHING', attemptId);
-            return adapter.dispatch(request(attemptId), token);
+            return adapter.dispatch(step.visualEvidence?.mode === 'required'
+              ? { ...request(attemptId), confirmVisual: true } : request(attemptId), token);
           });
           if (sent === 'not_sent') {
             log('NOT_SENT', attemptId);
@@ -162,6 +183,7 @@ export class StepEngine {
     const { adapter, journal } = this.#options;
     const { attemptId } = record;
     log(phase === 'after' ? 'OBSERVE_AFTER' : 'RECONCILE_READ_ONLY', attemptId);
+    let waiting = false;
     while (true) {
       let observation;
       try {
@@ -176,11 +198,30 @@ export class StepEngine {
       if (!parsed.success) return decision('UNKNOWN_OUTCOME', 'invalid_observation');
       const after = parsed.data;
       const proof = after ? verifyEvidence(run, step, record, after) : 'missing_proof';
-      if (proof === 'context_changed') return decision('NEEDS_REVIEW', proof);
-      if (proof === 'missing_proof') {
+      if (proof === 'context_changed' || proof === 'popup') return decision('NEEDS_REVIEW', proof);
+      if (proof === 'loading' || proof === 'missing_proof') {
+        if (proof === 'loading' && !waiting) {
+          log('WAIT_LOADING', attemptId);
+          waiting = true;
+        }
         if (budget.remaining() <= 25) return decision('UNKNOWN_OUTCOME', proof);
         await budget.pause(25);
         continue;
+      }
+      if (proof === 'succeeded' && step.visualEvidence) {
+        const visual = await budget.call(() => checkVisual(adapter, request(attemptId), 'after'));
+        log('OCR_AFTER', attemptId, visual);
+        const block = visualBlock(step.visualEvidence, visual);
+        if (block) return decision('NEEDS_REVIEW', block);
+        // OCR can outlive the DOM it sampled. Re-read the same proof before committing.
+        const fresh = snapshotSchema.nullable().safeParse(await budget.call(() => adapter.observe(
+          visual.status === 'match' ? { ...request(attemptId), confirmVisual: true } : request(attemptId), phase)));
+        if (!fresh.success || !fresh.data) return decision('UNKNOWN_OUTCOME', 'invalid_observation');
+        const finalProof = verifyEvidence(run, step, record, fresh.data);
+        if (finalProof === 'context_changed' || finalProof === 'popup') return decision('NEEDS_REVIEW', finalProof);
+        if (finalProof !== 'succeeded' || digest(fresh.data.receipt ?? null) !== digest(after?.receipt ?? null)) {
+          return decision('UNKNOWN_OUTCOME', 'missing_proof');
+        }
       }
       try {
         if (!journal.finish(attemptId, proof, digest(after))) {

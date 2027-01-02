@@ -58,8 +58,14 @@ async function execute(input: unknown, binding: Run, adapter: BrowserAdapter,
 3. Core ghi `prepared` trước khi gọi `dispatch`. `observe` đọc trạng thái sau thao tác, kể cả khi mất ACK. Core yêu cầu cùng đối tượng, stage mới đúng và dấu hiệu ngữ nghĩa. Toast, node mới và ảnh đơn lẻ đều chưa đủ. Hiệu ứng `irreversible` còn cần phê duyệt từ host và biên nhận mới khớp intent, step, entity.
 4. Hai lần thử là giới hạn tổng cho mỗi bước trong một lần chạy. Khi chưa gửi có thể tìm lại đích. Sau khi gửi chỉ được lặp điều hướng nếu nguồn đáng tin trả `no_effect` gắn đúng attempt. Thiếu phản hồi hoặc hết hạn không chứng minh điều này. Chỉ dùng `rejected` nếu đã xác minh từ chối.
 5. Khi mất kết quả, giữ nguyên intent và mở lại cùng file SQLite. Bước đã commit được đọc lại, bước đang chờ chỉ đối soát. Hàng `prepared` khóa profile cho đến khi có bằng chứng. Không tự xóa hàng hoặc cấp intent mới để vượt qua trạng thái mơ hồ. Host phải duy trì một bộ điều phối cho mỗi profile và không chạy song song với v5.
-6. Chỉ `SUCCEEDED` cho phép chuyển bước. Xem `reason`, `stepId` và `trace` khi nhận `BLOCKED`, `FAILED_BEFORE_DISPATCH`, `FAILED_VERIFIED`, `UNKNOWN_OUTCOME`, `CANCELLED_CONFIRMED` hoặc `NEEDS_REVIEW`. Trace chỉ có ID, giai đoạn và thời gian. Dùng ID kỹ thuật không chứa dữ liệu cá nhân.
+6. Chỉ `SUCCEEDED` cho phép chuyển bước. Xem `reason`, `stepId` và `trace` khi nhận `BLOCKED`, `FAILED_BEFORE_DISPATCH`, `FAILED_VERIFIED`, `UNKNOWN_OUTCOME`, `CANCELLED_CONFIRMED` hoặc `NEEDS_REVIEW`. Trace gồm ID, giai đoạn, thời gian và kết luận kèm điểm OCR nếu có. Dùng ID kỹ thuật không chứa dữ liệu cá nhân.
+
+## Kiểm chứng từng bước
+
+Marker đích cần vắng mặt trước khi gửi và xuất hiện đúng một lần sau khi chuyển stage. Marker của bước liền trước cần còn hiển thị khi kiểm tra bước tiếp theo. Trạng thái `loading` chỉ chờ, `popup` yêu cầu kiểm tra. Trạng thái nào cũng dùng chung thời hạn của bước.
+
+Nếu bật [đối chiếu OCR](../mv3-adapter/README.md), adapter cung cấp `capture(request, phase)` giới hạn ở vùng chữ công khai. Kết quả OCR không thể tự cấp quyền bấm hoặc thay thế dấu hiệu và biên nhận. Khi OCR khớp, adapter phải kiểm tra lại vùng gắn với attempt nếu `request.confirmVisual` bật. Sau khi đọc ảnh, engine kiểm tra lại DOM và biên nhận trước khi commit. Khi chưa rõ kết quả, chỉ được đọc lại bằng chứng trên chính đối tượng cũ.
 
 ## Giới hạn của bản alpha
 
-Bản này hỗ trợ chuỗi chuyển stage tuyến tính trên cùng một đối tượng. Các tính năng nhập liệu cùng stage, chuyển document, chuyển profile, OCR, phê duyệt trên web và chuyển đổi JSON v5 cần tích hợp riêng. Journal lưu dấu vết băm của bằng chứng, không cung cấp bảo đảm exactly-once ở hệ thống ngoài. Mở rộng schema và test trước khi thêm loại step mới. Xem [fixture](test/fixture.mjs) và [kiểm thử sự cố](test/journal.test.mjs).
+Bản này hỗ trợ chuỗi chuyển stage tuyến tính trên cùng một đối tượng. Các tính năng nhập liệu cùng stage, chuyển document, chuyển profile, phê duyệt trên web và chuyển đổi JSON v5 cần tích hợp riêng. Journal lưu dấu vết băm của bằng chứng, không cung cấp bảo đảm exactly-once ở hệ thống ngoài. Mở rộng schema và test trước khi thêm loại step mới. Xem [fixture](test/fixture.mjs) và [kiểm thử sự cố](test/journal.test.mjs).

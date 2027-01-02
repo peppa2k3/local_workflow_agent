@@ -82,6 +82,10 @@ function v6Document(command) {
       if (!validText(label) || !validText(current.dataset.wfStage)) return cancel();
       const unique = candidates.filter(el => name(el) === label).length === 1;
       const step = { operation, name: label, unique, before: current.dataset.wfStage, after: null, marker: null };
+      if (/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(node.dataset.testid || '') &&
+          candidates.filter(el => el.dataset.testid === node.dataset.testid).length === 1) {
+        step.testId = node.dataset.testid;
+      }
       steps.push(step);
       pending = { step, previous: new Set(markers(current)) };
     }
@@ -95,27 +99,49 @@ function v6Document(command) {
   if (id) snapshot.receipt = {
     id, intentId: root.dataset.wfIntent, stepId: root.dataset.wfStep, entityKey: root.dataset.wfReceiptEntity
   };
-  if (command.kind === 'observe') return snapshot;
+  const popup = [...document.querySelectorAll('dialog[open],[aria-modal="true"],[role="alertdialog"],[data-wf-popup]')]
+    .some(el => !el.contains(root) && visible(el));
+  const busy = '[aria-busy="true"],[role="progressbar"],[data-wf-loading="true"]';
+  if (popup) snapshot.obstruction = 'popup';
+  else if (root.matches(busy) || [...root.querySelectorAll(busy)].some(visible)) snapshot.obstruction = 'loading';
+  const image = globalThis.__workflowV6Visual;
+  if (command.kind === 'observe') {
+    if (command.confirmVisual && (image?.key !== command.attemptId + ':after' || !image.valid())) return null;
+    return snapshot;
+  }
   const { type, target } = command.action;
   if (target.scope !== command.scope || target.role !== 'button' || !target.unique ||
       !['click', 'publish'].includes(type)) throw Error('Unsupported operation');
-  const matches = buttons(root).filter(el => target.names.includes(name(el)));
+  const candidates = buttons(root);
+  let matches = candidates.filter(el => target.names.includes(name(el)));
+  let locatedBy = 'name';
+  if (target.testId) {
+    const stable = candidates.filter(el => el.dataset.testid === target.testId);
+    // Never choose between competing matches, or repair a renamed publish button.
+    if (!matches.length && type === 'click' && stable.length === 1) {
+      matches = stable;
+      locatedBy = 'testId';
+    } else if (stable.length !== 1 || matches.length !== 1 || matches[0] !== stable[0]) {
+      matches = [];
+    }
+  }
   const node = matches.length === 1 ? matches[0] : null;
   const operation = node?.dataset.wfAction;
   const effect = operation === 'publish' ? 'irreversible' : 'reversible_navigation';
   const rect = node?.getBoundingClientRect();
   const point = rect && [rect.x + rect.width / 2, rect.y + rect.height / 2];
-  const actionable = Boolean(node && rect.width > 0 && rect.height > 0 &&
+  const actionable = Boolean(!snapshot.obstruction && node && rect.width > 0 && rect.height > 0 &&
     !node.matches(':disabled') && !node.closest('[aria-disabled="true"]') &&
     operation === (type === 'click' ? 'navigate' : 'publish') &&
     node.contains(document.elementFromPoint(...point)));
   if (command.kind === 'inspect') {
-    const result = { snapshot, matches: matches.length, effect, actionable };
+    const result = { snapshot, locatedBy, matches: matches.length, effect, actionable };
     globalThis.__workflowV6Target = null;
     if (actionable && command.entityKey === entityKey && command.stage === stage) {
       result.targetToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
       globalThis.__workflowV6Target = {
-        token: result.targetToken, attemptId: command.attemptId, node, root, point, id, operation
+        token: result.targetToken, attemptId: command.attemptId, node, root, point, id, operation,
+        label: name(node), baseline: JSON.stringify(snapshot)
       };
     }
     return result;
@@ -126,17 +152,58 @@ function v6Document(command) {
   if (!saved || saved.token !== command.token || saved.attemptId !== command.attemptId ||
       saved.node !== node || saved.root !== root || saved.id !== id || saved.operation !== operation ||
       command.entityKey !== entityKey || command.stage !== stage || effect !== command.action.effect ||
-      !actionable || point.some((v, i) => Math.abs(v - saved.point[i]) > 1) ||
+      !actionable || saved.label !== name(node) || saved.baseline !== JSON.stringify(snapshot) ||
+      (command.confirmVisual && image?.key !== command.attemptId + ':before') ||
+      (image?.key === command.attemptId + ':before' && !image.valid()) ||
+      point.some((v, i) => Math.abs(v - saved.point[i]) > 1) ||
       Date.now() >= command.expiresAt) return 'not_sent';
   node.click();
   return 'sent';
+}
+
+// CDP addresses one tab directly. Never fall back to a screenshot of the active window.
+async function captureV6Label(command, target) {
+  if (command.frameId !== 0) return null;
+  const source = { tabId: target.tabId };
+  const key = command.attemptId + ':' + command.phase;
+  const read = async confirm => {
+    if (Date.now() >= command.expiresAt) return null;
+    const [item] = await chrome.scripting.executeScript({
+      target, world: 'ISOLATED', func: v6Region, args: [{ ...command, key, confirm }]
+    });
+    return item?.documentId === command.documentId && item.frameId === 0 ? item.result : null;
+  };
+  let attached = false;
+  try {
+    if (!debuggerTabs.has(target.tabId)) {
+      await chrome.debugger.attach(source, '1.3');
+      attached = true;
+    }
+    const area = await read(false);
+    if (!area) return null;
+    const { x, y, width, height, scrollX, scrollY } = area;
+    const { data } = await chrome.debugger.sendCommand(source, 'Page.captureScreenshot', {
+      format: 'png', fromSurface: true, captureBeyondViewport: false,
+      clip: { x: x + scrollX, y: y + scrollY, width, height, scale: 1 }
+    });
+    if (!data || data.length > 65536 || !await read(true)) return null;
+    // Discard captures if the browser returned a different area or unexpected scale.
+    const bytes = Uint8Array.from(atob(data.slice(0, 32)), char => char.charCodeAt(0));
+    const header = new DataView(bytes.buffer);
+    if (Math.abs(header.getUint32(16) - width * area.dpr) > 1 ||
+        Math.abs(header.getUint32(20) - height * area.dpr) > 1) return null;
+    return data;
+  } catch { return null; }
+  finally {
+    if (attached) await chrome.debugger.detach(source).catch(() => {});
+  }
 }
 
 async function runV6Command(command, client, workerId, call) {
   const correlation = { workerId, commandId: command.commandId };
   let result;
   try {
-    if (command.kind === 'dispatch' || command.kind === 'record-start') {
+    if (['dispatch', 'record-start', 'capture'].includes(command.kind)) {
       const current = await chrome.storage.local.get(['profile', 'clientId']);
       if (current.profile !== client.profile || current.clientId !== client.clientId) return;
     }
@@ -157,6 +224,10 @@ async function runV6Command(command, client, workerId, call) {
     const target = command.kind === 'probe'
       ? { tabId, frameIds: [command.frameId] }
       : { tabId, documentIds: [command.documentId] };
+    if (command.kind === 'capture') {
+      const data = await captureV6Label(command, target);
+      return call('/v6/result', { ...correlation, ok: true, value: data }, client);
+    }
     const [injection] = await chrome.scripting.executeScript({
       target, world: 'ISOLATED', func: v6Document, args: [command]
     });

@@ -29,7 +29,7 @@ function fixture(mode) {
     <button onclick="window.wrong++">Tiếp</button>
     <section data-testid="draft-dialog" data-wf-entity="draft-1" data-wf-stage="EDIT">
       <h2 data-wf-marker="EDIT-panel">Video</h2>
-      <button data-wf-action="navigate">Tiếp</button>
+      <button data-testid="stage-action" data-wf-action="navigate">Tiếp</button>
     </section>
     <script>
     const mode = ${JSON.stringify(mode)};
@@ -84,7 +84,7 @@ try {
       ...process.env, LOCAL_AGENT_ENV_FILE: join(temp, 'missing.env'), LOCAL_AGENT_DATA_DIR: join(temp, 'data'),
       LOCAL_AGENT_SCENARIOS_DIR: scenarios, MONGODB_URI: '', LOCAL_AGENT_PORT: String(port),
       CHROME_USER_DATA_DIR: metadata, CHROME_PROFILE: profile, LOCAL_AGENT_API_TOKEN: randomUUID(),
-      LOCAL_AGENT_V6: '1', LOCAL_AGENT_V6_EXTENSION_ID: extensionId, LOCAL_AGENT_V6_ORIGINS: origin
+      LOCAL_AGENT_V6: '1', LOCAL_AGENT_V6_VISION: '1', LOCAL_AGENT_V6_EXTENSION_ID: extensionId, LOCAL_AGENT_V6_ORIGINS: origin
     }
   });
   agent.stdout.on('data', b => { logs += b; });
@@ -200,10 +200,28 @@ try {
   assert.equal(await ui.isChecked('#approve'), false);
   assert.equal(await ui.isEnabled('#start'), false);
   await ui.fill('#stepId', 'details');
+  assert.equal(await ui.inputValue('#buttonId'), 'stage-action');
+  await ui.selectOption('#vision', 'required');
+  await ui.fill('#beforeText', 'Editing');
+  await ui.fill('#afterText', 'Editing');
+  await ui.waitForSelector('#afterText[aria-invalid=true]');
+  await ui.fill('#afterText', 'Details');
+  await ui.fill('#minConfidence', '80');
+  await valid();
+  await ui.click('#raw');
+  assert.equal(JSON.parse(await ui.inputValue('#workflow')).steps[0].visualEvidence.minConfidence, 80);
+  await ui.click('#visual');
+  await page.locator('section button').evaluate(node => { node.textContent = 'Continue'; });
   await ready();
   await ui.check('#approve');
   await ui.click('#start');
   await finished('SUCCEEDED');
+  const trace = await ui.textContent('#trace');
+  assert.match(trace, /LOCATED_BY_TEST_ID/);
+  assert.match(trace, /OCR_BEFORE · match/);
+  assert.match(trace, /OCR_AFTER · match/);
+  assert.doesNotMatch(trace, /Editing|Details|data:image/);
+  console.log('Scoped MV3 OCR and stable locator verified');
   assert.equal(await page.getAttribute('section', 'data-wf-stage'), 'PUBLISHED');
   assert.equal(await page.getAttribute('section', 'data-wf-intent'), await ui.inputValue('#intent'));
   await record('direct');

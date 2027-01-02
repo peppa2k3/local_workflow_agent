@@ -3,6 +3,14 @@ const token = document.querySelector('meta[name=local-agent-session]').content;
 const profile = byId('profile'), editor = byId('workflow'), prepare = byId('prepare');
 const start = byId('start'), stop = byId('stop'), approve = byId('approve'), intent = byId('intent');
 const errors = {
+  visual_unavailable: 'Không đọc được vùng ảnh. Kiểm tra cờ VISION, extension, vùng công khai và Tesseract.',
+  visual_uncertain: 'OCR chưa đủ tin cậy. Kiểm tra vùng chữ và ngôn ngữ.',
+  visual_conflict: 'Chữ trên ảnh khác với kịch bản. Kiểm tra màn hình trước khi tiếp tục.',
+  marker_already_present: 'Dấu hiệu kết quả đã hiện trước khi bấm. Hãy chọn dấu hiệu mới.',
+  previous_marker_lost: 'Không còn dấu hiệu đã xác nhận ở bước trước.',
+  popup: 'Có hộp thoại đang mở. Kiểm tra trang trước khi tiếp tục.',
+  loading: 'Trang chưa tải xong.',
+  bridge_update_required: 'Cần tải lại extension 5.3 để dùng mã nút ổn định.',
   bridge_unavailable: 'Chưa thấy bridge v6. Kiểm tra ID extension, profile và tải lại extension.',
   origin_not_allowed: 'Origin chưa được phép.', profile_busy: 'Profile đang bận.',
   target_unavailable: 'Kiểm tra tab, frame, vùng bản nháp và dữ liệu stage.',
@@ -74,8 +82,14 @@ function editable(value) {
   return value?.schemaVersion === 6 && only(value, ['schemaVersion', 'steps']) && Array.isArray(value.steps) && value.steps.length <= 200 &&
     value.steps.every(step => {
       const action = step?.action, target = action?.target, policy = step?.policy;
-      return only(step, ['stepId','action','precondition','postcondition','policy']) &&
-        only(action, ['type','effect','target']) && only(target, ['scope','role','names','unique']) &&
+      const visual = step?.visualEvidence;
+      return only(step, ['stepId','action','precondition','postcondition','policy','visualEvidence']) &&
+        (visual === undefined || (only(visual, ['mode','roi','before','after','language','minConfidence']) &&
+          ['optional','required'].includes(visual.mode) && string(visual.roi) && string(visual.before) &&
+          string(visual.after) && (visual.language === undefined || ['eng','vie','vie+eng'].includes(visual.language)) &&
+          (visual.minConfidence === undefined || typeof visual.minConfidence === 'number'))) &&
+        only(action, ['type','effect','target']) && only(target, ['scope','role','names','unique','testId']) &&
+        (target.testId === undefined || string(target.testId)) &&
         only(step.precondition, ['stage']) && only(step.postcondition, ['stage','semanticMarker']) &&
         string(step.stepId) && ['click','publish'].includes(action?.type) &&
         action.effect === (action.type === 'publish' ? 'irreversible' : 'reversible_navigation') &&
@@ -110,6 +124,8 @@ function updateModel(rebuild = false) {
   else drawList();
 }
 const reasons = {
+  visual_change_required: 'Chữ trước và sau phải khác nhau.',
+  marker_change_required: 'Hai bước liên tiếp cần dấu hiệu khác nhau.',
   stage_chain_broken: 'Màn hình trước phải trùng màn hình sau của bước liền trước.',
   stage_change_required: 'Cần chuyển sang màn hình khác.',
   duplicate_step_id: 'Mã bước đã tồn tại.',
@@ -119,6 +135,8 @@ const reasons = {
   unrecognized_keys: 'Có thuộc tính ngoài schema v6.'
 };
 const fieldNames = {
+  'action.target.testId': 'Mã nút', 'visualEvidence.roi': 'Vùng ảnh',
+  'visualEvidence.minConfidence': 'Điểm tối thiểu', 'visualEvidence.before': 'Chữ trước', 'visualEvidence.after': 'Chữ sau',
   stepId: 'Mã bước', action: 'Thao tác', 'action.target.scope': 'Vùng nút', 'action.target.names': 'Tên nút',
   'precondition.stage': 'Màn hình trước', 'postcondition.stage': 'Màn hình sau',
   'postcondition.semanticMarker': 'Dấu hiệu mới', 'policy.deadlineMs': 'Thời hạn', 'policy.maxAttempts': 'Số lần thử'
@@ -188,6 +206,12 @@ function drawList() {
   });
   showIssues();
 }
+function drawVision(mode) {
+  byId('visionOptions').hidden = !mode;
+  byId('visionHint').textContent = mode === 'required' ?
+    'Cần OCR khớp và đủ điểm ở cả hai màn hình.' :
+    'Dừng khi OCR đủ điểm và trái với kịch bản. Khi thiếu ảnh hoặc điểm thấp, dùng điều kiện trang.';
+}
 function draw() {
   const steps = model.steps;
   selected = Math.max(0, Math.min(steps.length - 1, selected));
@@ -202,7 +226,12 @@ function draw() {
   byId('up').disabled = !selected;
   byId('down').disabled = !step || selected === steps.length - 1;
   if (!step) return;
+  const rule = step.visualEvidence;
+  drawVision(rule?.mode);
   const values = {
+    buttonId: step.action.target.testId ?? '', vision: rule?.mode ?? '', roi: rule?.roi ?? 'panel',
+    language: rule?.language ?? 'eng', minConfidence: rule?.minConfidence ?? 85,
+    beforeText: rule?.before ?? '', afterText: rule?.after ?? '',
     stepId: step.stepId, type: step.action.type, targetScope: step.action.target.scope,
     names: step.action.target.names.join('\n'), before: step.precondition.stage,
     after: step.postcondition.stage, marker: step.postcondition.semanticMarker,
@@ -215,11 +244,23 @@ properties.oninput = event => {
   const step = model.steps[selected];
   const path = input.dataset.key.split('.');
   const key = path.pop();
+  if (input.id === 'vision') {
+    if (input.value) {
+      step.visualEvidence = { mode: input.value, roi: byId('roi').value, language: byId('language').value,
+        before: byId('beforeText').value, after: byId('afterText').value, minConfidence: Number(byId('minConfidence').value) };
+    } else delete step.visualEvidence;
+    drawVision(input.value);
+    return updateModel();
+  }
+  if (input.id === 'buttonId' && !input.value) {
+    delete step.action.target.testId;
+    return updateModel();
+  }
   if (path[0] === 'policy') step.policy ??= {};
   const parent = path.reduce((object, prop) => object[prop], step);
   if (input.id === 'type') step.action.effect = input.value === 'publish' ? 'irreversible' : 'reversible_navigation';
   parent[key] = input.id === 'names' ? input.value.split('\n').map(s => s.trim()).filter(Boolean) :
-    path[0] === 'policy' ? Number(input.value) : input.value;
+    path[0] === 'policy' || input.id === 'minConfidence' ? Number(input.value) : input.value;
   updateModel();
 };
 function nextId() {
@@ -350,16 +391,20 @@ async function refresh() {
     byId('connection').textContent = connected ? 'MV3 đã kết nối' : 'Chưa kết nối MV3';
     execution = state.executionId;
     recorderReady = state.recorderReady;
+    byId('visionState').dataset.on = String(state.visualEnabled);
+    byId('visionState').textContent = state.visualEnabled ? 'Đã bật chụp vùng công khai' : 'Chưa bật chụp ảnh trên agent hoặc extension';
     pending = !!state.pending;
     byId('recordHint').textContent = connected && !recorderReady ? errors.recorder_unavailable :
       'Chỉ ghi nút của trang thử nghiệm. Thao tác bạn bấm có hiệu lực thật, kể cả Đăng.';
     showRecording(state.recording);
     const result = state.result;
     byId('status').textContent = state.running ? 'Đang chạy · ' + state.intentId :
-      state.pending ? 'Chờ đối soát · ' + state.pending.intentId + ' · ' + state.pending.stepId :
+      state.pending ? 'Chờ đối soát · ' + state.pending.intentId + ' · ' + state.pending.stepId +
+        (result?.reason ? ' · ' + (errors[result.reason] || result.reason) : '') :
       result ? result.status + ' · ' + (errors[result.reason] || result.reason) : 'Chưa chạy';
     byId('trace').textContent = result ? result.trace.map(item =>
-      item.elapsedMs + ' ms   ' + item.stepId + '   ' + item.phase).join('\n') || result.reason : 'Chưa có dữ liệu';
+      item.elapsedMs + ' ms   ' + item.stepId + '   ' + item.phase +
+        (item.visual ? ' · ' + item.visual.status + (item.visual.confidence == null ? '' : ' · ' + item.visual.confidence + '/100') : '')).join('\n') || result.reason : 'Chưa có dữ liệu';
   } catch (error) { connected = false; notice(error); }
   finally { loading = false; buttons(); }
 }

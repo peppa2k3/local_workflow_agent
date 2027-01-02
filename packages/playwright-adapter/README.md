@@ -48,4 +48,9 @@ async function navigate(frame: Frame, workflow: unknown, run: Run, journal: Jour
 }
 ```
 
-Host chỉ truyền frame đã kiểm tra quyền, origin và danh tính đối tượng. DOM là nguồn bằng chứng của fixture này. Adapter dành cho website khác cần cơ chế xác nhận riêng. Chưa tích hợp vào Chrome MV3, profile đã đăng nhập hay control server.
+Host chỉ truyền frame đã kiểm tra quyền, origin và danh tính đối tượng. DOM là nguồn bằng chứng của fixture này. Adapter dành cho website khác cần cơ chế xác nhận riêng. Chrome MV3 dùng adapter riêng. Không dùng profile đã đăng nhập cho kiểm thử.
+
+
+## Kiểm tra ảnh trong fixture
+
+Để bật, truyền `allowVisual: true` khi bind frame chính và thiết lập [visualEvidence](../mv3-adapter/README.md) trên bước. Bộ kiểm tra vùng công khai dùng chung với extension trong repo. Khi thiếu Tesseract hoặc bộ ngôn ngữ tương ứng, các ca OCR thật được bỏ qua khi chạy local, CI cài Tesseract với eng, vie và chạy đầy đủ. Các ca âm kiểm tra marker cũ, vùng riêng tư, ô nhập che nhãn, chữ sai, popup và đối soát không lặp click.

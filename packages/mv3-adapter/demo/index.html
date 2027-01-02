@@ -9,6 +9,7 @@
   button,select,input,section{background:#152236;border:1px solid #344663;border-radius:9px;color:inherit;padding:10px;font:inherit}
   button{cursor:pointer;font-weight:600}select,button{margin:6px 4px 6px 0}input{box-sizing:border-box;width:100%}
   section{margin-top:18px;padding:20px}section button{background:#75e1c4;color:#082c2b;min-width:120px}button:disabled{opacity:.6}
+  [data-wf-visual]{max-width:100%;width:280px;margin:12px 0;color:#101010;background:white;text-align:center;font:bold 32px/60px Arial,sans-serif}
   small{color:#75e1c4}h2{margin:12px 0}output{display:block;margin-top:10px}
 </style>
 <h1>Trang thử thao tác v6</h1>
@@ -23,7 +24,8 @@
 <section data-testid="draft-dialog" aria-live="polite">
   <small></small>
   <h2 data-wf-marker></h2>
-  <button></button>
+  <div data-wf-visual="panel" data-wf-public="true"></div>
+  <button data-testid="stage-action"></button>
   <output></output>
 </section>
 <script>
@@ -36,6 +38,9 @@ function render(stage) {
   root.querySelector('small').textContent = root.dataset.wfEntity + ' · ' + stage;
   marker.dataset.wfMarker = stage + '-panel';
   marker.textContent = labels[stage];
+  root.querySelector('[data-wf-visual]').textContent = {
+    EDIT: 'Editing', DETAILS: 'Details', REVIEW: 'Review', PUBLISHED: 'Published'
+  }[stage];
   action.hidden = stage === 'PUBLISHED';
   action.disabled = false;
   action.textContent = stage === 'REVIEW' ? 'Đăng' : 'Tiếp';
