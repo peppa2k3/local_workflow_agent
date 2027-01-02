@@ -38,7 +38,9 @@ const mongoSync = createMongoSync(activity, { settings: mongoSettings });
 const content = createContentApi({ mongo: mongoSync, activity, readBody });
 const mediaGuard = createMediaGuard({ activity, mongo: mongoSync });
 const cachedDownloader = createCachedDownloader(activity, downloadVideo);
-const workflows = createWorkflows({ journal: createAttemptJournal(path.join(dataDir, 'workflow.sqlite')), sharesConfirmations: (profile, scenario) => remote.sharesConfirmations(profile, scenario), onChange: () => remote.activityChanged(), scenarios, defaultProfile: profile, profiles, activity, mediaGuard, openProfile, prepareUpload: content.prepareUpload, async downloadVideo(step, signal, context) {
+const database = path.join(dataDir, 'workflow.sqlite');
+let v6;
+const workflows = createWorkflows({ journal: createAttemptJournal(database), isV6Active: profile => v6?.active(profile), sharesConfirmations: (profile, scenario) => remote.sharesConfirmations(profile, scenario), onChange: () => remote.activityChanged(), scenarios, defaultProfile: profile, profiles, activity, mediaGuard, openProfile, prepareUpload: content.prepareUpload, async downloadVideo(step, signal, context) {
   if (isClip(step.url)) {
     const clip = await downloadVideo(step, signal);
     const file = await activity.registerFile(clip.filePath, { duration: clip.duration, tag: step.folderTag || 'automation', signal });
@@ -93,6 +95,7 @@ const schedulePopups = createSchedulePopups((task, proceed) => schedules.decide(
 let scheduleTimer;
 const automation = createAutomationApi({ workflows, scenarios, profiles, readBody });
 const dashboardToken = randomBytes(32).toString('hex');
+v6 = require('./http/v6').createV6({ database, workflows, readBody, dashboardAuthorized, port, dashboardPath });
 const network = createNetworkRates();
 const remote = createRemoteClient({ dataDir, scanActivity: () => scanner.activity(), localTasks: createLocalTasks({ schedules, workflows }), network,
   profiles, scenarios, workflows, performance: () => performance, allowHttp: process.env.LOCAL_AGENT_REMOTE_ALLOW_HTTP_LOOPBACK === '1' });
@@ -122,10 +125,15 @@ const server = http.createServer(async (request, response) => {
   }
   if (request.method === 'GET' && ['/', '/scanner', '/scanner/', '/content', '/content/', '/remote', '/remote/'].includes(route)) {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    response.end(fs.readFileSync(route === '/' ? dashboardPath : path.join(path.dirname(dashboardPath), route.startsWith('/scanner') ? 'scanner.html' : route.startsWith('/remote') ? 'remote.html' : 'content.html'), 'utf8').replaceAll('__LOCAL_AGENT_DASHBOARD_TOKEN__', dashboardToken));
+    response.end(fs.readFileSync(route === '/' ? dashboardPath : path.join(path.dirname(dashboardPath), route.startsWith('/scanner') ? 'scanner.html' : route.startsWith('/remote') ? 'remote.html' : 'content.html'), 'utf8').replaceAll('__LOCAL_AGENT_DASHBOARD_TOKEN__', dashboardToken)
+      .replace('<!--V6_LINK-->', v6 ? '<a href="/v6">Engine v6</a>' : ''));
     return;
   }
   try {
+    if (route === '/v6' || route.startsWith('/api/v6/') || route.startsWith('/v6/')) {
+      if (!v6) return json(404, { error: 'Engine v6 disabled' });
+      return await v6.handle(request, response, route, json, dashboardToken);
+    }
     if (route.startsWith('/api/scanner/')) {
       if (!dashboardAuthorized(request) || (origin && origin !== `http://127.0.0.1:${port}`)) return json(403, { error: 'Local dashboard approval required' });
       if (route === '/api/scanner/settings') {
@@ -227,7 +235,7 @@ const server = http.createServer(async (request, response) => {
       if (request.method === 'POST' && route === '/api/pick/start') {
         const body = await readBody(request);
         const s = workflows.session(body.profile);
-        if (s.running) throw new Error('Stop this profile before picking an element');
+        if (s.running || v6?.active(s.profile)) throw new Error('Stop this profile before picking an element');
         if (!workflows.status(s.profile).extensionConnected) throw new Error('Extension chưa kết nối profile này');
         s.picker = { id: s.picker.id + 1, active: true, result: null };
         return json(200, s.picker);
@@ -288,7 +296,12 @@ const server = http.createServer(async (request, response) => {
     }
     const body = await readBody(request);
     const s = workflows.connect(body);
-    if (route === '/next') return json(200, workflows.next(s, body.stepProtocol, body.workerId, body.bridgeVersion));
+    if (route === '/next') {
+      const command = v6?.poll(origin, s, body);
+      if (command) return json(200, { v6: command });
+      return json(200, workflows.next(s, body.stepProtocol, body.workerId, body.bridgeVersion));
+    }
+    if (route === '/state' && v6?.active(s.profile)) return json(200, { running: true, engine: 6, ok: true });
     if (route === '/attempt/prepare') workflows.prepareAttempt(s, body);
     if (route === '/result') workflows.result(s, body);
     if (route === '/pick/next') return json(200, s.picker);
@@ -357,7 +370,7 @@ let closing = false;
 async function shutdown() {
   if (closing) return; closing = true;
   clearInterval(scheduleTimer); schedulePopups.sync([]);
-  remote.close(); terminal?.close(); clearInterval(expiry); clearInterval(performanceTimer); eventLoop.disable();
+  v6?.close(); remote.close(); terminal?.close(); clearInterval(expiry); clearInterval(performanceTimer); eventLoop.disable();
   profiles().forEach(item => workflows.stop(item.directory));
   server.close(); server.closeIdleConnections();
   const timeout = setTimeout(() => process.exit(process.exitCode || 0), 15000); timeout.unref();

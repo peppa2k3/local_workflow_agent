@@ -9,7 +9,7 @@ const { runDownload } = require('./steps/download-video');
 const { validatePublication, recoveryMode, maySkip, isPublish } = require('./attempt-policy');
 const { runSplit } = require('./steps/split-video');
 
-function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesConfirmations = () => false, onChange = () => {}, openProfile, openFolder, downloadVideo, activity, prepareUpload, mediaGuard }) {
+function createWorkflows({ isV6Active = () => false, scenarios, defaultProfile, profiles, journal, sharesConfirmations = () => false, onChange = () => {}, openProfile, openFolder, downloadVideo, activity, prepareUpload, mediaGuard }) {
   const sessions = new Map();
   const completed = new Map();
   const recovery = new Map((journal?.recover() || []).map(saved => [saved.profile, saved]));
@@ -203,6 +203,9 @@ function createWorkflows({ scenarios, defaultProfile, profiles, journal, sharesC
       if (getRun(executionId)) throw new Error('Execution ID already exists');
     }
     const s = session(profile);
+    if (isV6Active(s.profile) || journal?.pendingV6?.(s.profile)) {
+      throw new Error('Profile đang chạy hoặc chờ đối soát Engine v6. Kiểm tra dashboard v6 trước khi chạy lại.');
+    }
     if (s.running) throw new Error('Stop this profile before starting another scenario');
     const workflow = scenarios.prepare(overrideVariables(scenario, variables), uploadPath);
     validatePublication(workflow.steps);

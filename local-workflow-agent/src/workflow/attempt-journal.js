@@ -47,7 +47,13 @@ function createAttemptJournal(filename) {
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
-  return { save, findRequest: keyHash => lookup.get(keyHash), recover: () => db.prepare('SELECT snapshot FROM recovery').all().map(row => JSON.parse(row.snapshot)), close: () => db.close() };
+  // Keep v6's durable profile fence even when the optional module is later disabled.
+  function pendingV6(profile) {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='v6_attempts'").get()) return false;
+    const key = require('node:crypto').createHash('sha256').update(JSON.stringify(profile)).digest('hex');
+    return !!db.prepare("SELECT 1 FROM v6_attempts WHERE profileHash=? AND state='prepared'").get(key);
+  }
+  return { save, pendingV6, findRequest: keyHash => lookup.get(keyHash), recover: () => db.prepare('SELECT snapshot FROM recovery').all().map(row => JSON.parse(row.snapshot)), close: () => db.close() };
 }
 
 module.exports = { createAttemptJournal };

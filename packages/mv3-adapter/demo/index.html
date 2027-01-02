@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trang thử thao tác v6</title>
+<style>
+  :root{color-scheme:dark;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:#0b1120;color:#edf2ff}
+  body{max-width:560px;margin:8vh auto;padding:16px}p,label{color:#bdcce4}
+  button,select,input,section{background:#152236;border:1px solid #344663;border-radius:9px;color:inherit;padding:10px;font:inherit}
+  button{cursor:pointer;font-weight:600}select,button{margin:6px 4px 6px 0}input{box-sizing:border-box;width:100%}
+  section{margin-top:18px;padding:20px}section button{background:#75e1c4;color:#082c2b;min-width:120px}button:disabled{opacity:.6}
+  [data-wf-visual]{max-width:100%;width:280px;margin:12px 0;color:#101010;background:white;text-align:center;font:bold 32px/60px Arial,sans-serif}
+  small{color:#75e1c4}h2{margin:12px 0}output{display:block;margin-top:10px}
+</style>
+<h1>Trang thử thao tác v6</h1>
+<p>Thử ghi và chạy lại trên máy này. Nút Đăng chỉ tạo biên nhận giả lập trong tab.</p>
+<select id="mode" aria-label="Chọn mẫu">
+  <option value="direct">Tiếp → Đăng</option>
+  <option value="indirect">Tiếp → Tiếp → Đăng</option>
+</select>
+<button id="reset">Tạo bản nháp mới</button>
+<p>Sau khi dừng ghi, hãy tạo bản nháp mới rồi sao chép mã dưới đây vào ô Mã yêu cầu trên dashboard.</p>
+<label>Mã yêu cầu (intentId)<input readonly id="intent"></label>
+<section data-testid="draft-dialog" aria-live="polite">
+  <small></small>
+  <h2 data-wf-marker></h2>
+  <div data-wf-visual="panel" data-wf-public="true"></div>
+  <button data-testid="stage-action"></button>
+  <output></output>
+</section>
+<script>
+const root = document.querySelector('section'), marker = root.querySelector('h2'), action = root.querySelector('button');
+const mode = document.querySelector('#mode'), intent = document.querySelector('#intent');
+const labels = { EDIT: 'Chỉnh sửa', DETAILS: 'Thông tin bổ sung', REVIEW: 'Xem lại', PUBLISHED: 'Đã đăng mô phỏng' };
+let timer;
+function render(stage) {
+  root.dataset.wfStage = stage;
+  root.querySelector('small').textContent = root.dataset.wfEntity + ' · ' + stage;
+  marker.dataset.wfMarker = stage + '-panel';
+  marker.textContent = labels[stage];
+  root.querySelector('[data-wf-visual]').textContent = {
+    EDIT: 'Editing', DETAILS: 'Details', REVIEW: 'Review', PUBLISHED: 'Published'
+  }[stage];
+  action.hidden = stage === 'PUBLISHED';
+  action.disabled = false;
+  action.textContent = stage === 'REVIEW' ? 'Đăng' : 'Tiếp';
+  action.dataset.wfAction = stage === 'REVIEW' ? 'publish' : 'navigate';
+  if (stage === 'PUBLISHED') {
+    Object.assign(root.dataset, { wfReceipt: crypto.randomUUID(), wfReceiptEntity: root.dataset.wfEntity,
+      wfIntent: intent.value, wfStep: 'published' });
+  }
+  root.querySelector('output').textContent = stage === 'PUBLISHED' ? 'Đã tạo biên nhận tại chỗ.' : '';
+}
+function reset() {
+  clearTimeout(timer);
+  for (const key of ['wfReceipt','wfReceiptEntity','wfIntent','wfStep']) delete root.dataset[key];
+  root.dataset.wfEntity = 'draft-' + crypto.randomUUID().slice(0, 8);
+  intent.value = crypto.randomUUID();
+  render('EDIT');
+}
+action.onclick = () => {
+  const stage = root.dataset.wfStage;
+  if (stage === 'PUBLISHED' || action.disabled) return;
+  action.disabled = true;
+  const next = stage === 'EDIT' && mode.value === 'indirect' ? 'DETAILS' : stage === 'REVIEW' ? 'PUBLISHED' : 'REVIEW';
+  timer = setTimeout(() => render(next), 240);
+};
+document.querySelector('#reset').onclick = mode.onchange = reset;
+intent.onclick = () => intent.select();
+reset();
+</script>
+</html>

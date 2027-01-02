@@ -40,3 +40,5 @@ document.getElementById('save').onclick = async () => {
   } catch (error) { message.textContent = error.message; }
 };
 load().catch(error => { message.textContent = `${error.message}. Chạy node local-agent.js rồi mở lại trang này.`; });
+
+document.getElementById('extensionId').textContent = chrome.runtime.id;

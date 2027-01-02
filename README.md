@@ -13,3 +13,11 @@ Dự án chạy kịch bản theo từng Chrome profile trên Windows. Máy loca
 | Tra cứu lịch sử lệnh, quyền thiết bị và kho video | [Control Server](control-server/README.md) |
 
 **Phát triển.** Tại gốc repo, chạy `npm ci` rồi `npm test`. Kiểm tra extension bằng `npm run test:extension` và đóng ZIP bằng `npm run package:extension`. Dùng profile trình duyệt riêng cho kiểm thử. Các launcher gốc là `node local-agent.js` và `node remote-control.js`.
+
+## Phát triển v6
+
+[Hybrid Step Engine](packages/engine-core/README.md) là package thử nghiệm độc lập trên Node.js 24. Sau `npm ci`, chạy `npm run test:core` để biên dịch TypeScript và kiểm thử. Các launcher hiện tại vẫn chạy v5.
+
+[Adapter Playwright v6](packages/playwright-adapter/README.md) kiểm tra chuyển màn hình trên trang mô phỏng riêng. Chạy `npm run test:core:browser` sau khi cài Chromium. Lệnh `npm run test:extension` chạy cả kiểm thử MV3 hiện hành và adapter v6.
+
+[Bước 3–6 · Chrome MV3, trình ghi, OCR và khôi phục kịch bản v6](packages/mv3-adapter/README.md) có thể bật riêng cho các origin thử nghiệm. Xem cách build, cấu hình ID extension và xử lý bước chờ đối soát trước khi dùng. Chạy `npm run demo:v6` để thử hai mẫu tại máy local.

@@ -83,7 +83,7 @@ jobs:
       - name: Install Chromium and video fixture tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng tesseract-ocr-vie
           npx playwright install chromium --no-shell
       - name: Run both Reels samples with the unpacked extension
         run: npm run test:extension

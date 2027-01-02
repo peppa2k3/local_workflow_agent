@@ -448,3 +448,21 @@ Control Server có kho JSON dùng chung cho các máy ghép cùng tài khoản. 
 JSON gửi cùng lệnh qua HTTP polling, kiểm tra bằng workflow local và chạy bản chụp đúng revision; không ghi đè scenario local. Profile chọn khi gửi thay profile trong JSON. Biến chỉ thay các key khai báo; đường dẫn file là đường dẫn trên máy đích. Tiến độ, dừng và xác nhận dùng Lịch sử điều khiển hiện có. Thu hồi quyền dừng tác vụ pool. Các bước dùng executor và extension hiện có, giữ tương thích CSS selector cũ. Xem `control-server/README.md` để biết API và giới hạn.
 
 Scenarios pool dùng editor trực quan theo trang Kịch bản local: metadata, biến/tham chiếu, danh sách bước mở/thu, chọn action, đổi thứ tự, xóa và cấu hình nâng cao. Có thể chuyển sang JSON nâng cao mà không mất trường tùy chỉnh. Clone tạo bản nháp độc lập; đặt giờ chạy tại Gửi chạy. Các picker thao tác trực tiếp Chrome hoặc file Windows vẫn sử dụng tại máy local.
+
+## Mẫu thử nghiệm v6
+
+Khi bật [adapter MV3](../../packages/mv3-adapter/README.md), mở `/v6` trên agent local. Mẫu trực tiếp đi qua EDIT → REVIEW → PUBLISHED. Mẫu gián tiếp thêm DETAILS sau EDIT. V6 cần mã bản nháp, dấu hiệu màn hình và biên nhận của ứng dụng đích. Không đưa JSON này vào kho v5. Kịch bản Reels hiện hành tiếp tục dùng v5.
+
+Khi kết quả chưa rõ, dùng lại đúng intentId và JSON để chỉ đọc lại trạng thái. Dừng không thu hồi thao tác đã gửi.
+
+Trên extension 5.3.0, **Ghi thao tác** chỉ thu click do người dùng thực hiện trên nút đã khai báo. Chờ từng màn hình ổn định, chọn **Dừng và xem gợi ý** rồi duyệt trước khi áp dụng. Kiểm tra tên nút, stage trước và sau, marker mới và mã bước. Bước Đăng phải đứng cuối và khớp biên nhận. Trình sửa cho phép lưu nháp còn thiếu điều kiện, chặn chạy khi kịch bản có lỗi và yêu cầu kiểm tra lại sau mỗi lần sửa. Dùng `npm run demo:v6` theo [hướng dẫn thử local](../../packages/mv3-adapter/README.md) để tập ghi mà không đăng thật.
+
+### Đối chiếu bằng chứng v6
+
+Với ứng dụng đã khai báo, mỗi bước cần một marker mới và duy nhất. Chờ `aria-busy="true"`, `data-wf-loading="true"` hoặc progressbar kết thúc. Khi modal chặn, kiểm tra thủ công. Mã nút `action.target.testId` giúp tìm lại nút điều hướng đổi tên khi không có đích cạnh tranh. Không tự sửa đích Đăng.
+
+Bật `LOCAL_AGENT_V6_VISION=1` và chọn OCR trong từng bước để đối chiếu vùng chữ công khai trước và sau thao tác. Xem [cách cài Tesseract, mẫu JSON và giới hạn chụp](../../packages/mv3-adapter/README.md). Kết quả ảnh chưa xác định sau khi bấm ở chế độ bắt buộc cần đối soát, không lặp thao tác.
+
+### Mở lại bước dở v6
+
+Chọn profile rồi **Mở lại đúng bước** để nạp kịch bản và mã yêu cầu từ SQLite local. Việc mở lại chỉ thay nội dung trình sửa. Nếu có bước chưa rõ kết quả, chọn **Kiểm tra trên Chrome** rồi **Chỉ đối soát**. Khi cần tiếp tục, kiểm tra đúng tab và bản nháp gốc, duyệt lại Đăng. Tránh đưa bí mật vào nhãn bước và JSON vì agent lưu bản sao của kịch bản đang dở. Xem [phạm vi khôi phục](../../packages/mv3-adapter/README.md).

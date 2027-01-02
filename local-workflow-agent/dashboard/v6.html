@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="local-agent-session" content="__LOCAL_AGENT_DASHBOARD_TOKEN__">
+<title>Biên tập kịch bản · Workflow Studio v6</title>
+<link rel="stylesheet" href="/v6/editor.css">
+<script src="/v6/editor.js" defer></script>
+</head>
+<body>
+<header>
+  <a href="/">← Workflow Studio</a>
+  <span id="connection" role="status">Đang kiểm tra extension…</span>
+</header>
+<main>
+<div class="row">
+  <h1>Biên tập kịch bản <small>v6</small></h1>
+  <span id="validation" role="status">Đang kiểm tra…</span>
+</div>
+<section id="recovery" hidden>
+  <div class="row">
+    <h2 id="recoveryTitle">Kịch bản đang dở</h2>
+    <button id="recover">Mở lại đúng bước</button>
+  </div>
+  <p id="recoveryInfo"></p>
+  <p id="recoveryHint"></p>
+</section>
+<section id="recording" hidden>
+  <h2>Đang ghi thao tác</h2>
+  <p id="recordInfo"></p>
+  <div class="group"><button id="finish">Dừng và xem gợi ý</button><button id="cancel">Hủy ghi</button></div>
+</section>
+<section id="suggestions" hidden>
+  <h2>Gợi ý từ phiên ghi</h2>
+  <ol id="proposals"></ol>
+  <p>Kiểm tra từng chuyển đổi. Áp dụng sẽ thay toàn bộ kịch bản đang sửa. Hãy đưa trang về màn hình đầu trước khi chạy.</p>
+  <div class="group"><button id="apply">Áp dụng vào trình sửa</button><button id="dismiss">Bỏ gợi ý</button></div>
+</section>
+<fieldset id="fields" disabled>
+  <section class="target">
+    <div class="grid">
+      <label>Chrome profile<select id="profile"></select></label>
+      <label>Origin được phép<select id="origin"></select></label>
+      <label>Tab ID<input type="number" min="0" id="tab" placeholder="Tự chọn nếu chỉ có một tab"></label>
+      <label>Frame ID<input type="number" id="frame" min="0" value="0"></label>
+    </div>
+    <div class="recorder">
+      <label>Vùng ghi (data-testid)<input id="scope" value="draft-dialog" maxlength="256" spellcheck="false"></label>
+      <button id="record" disabled><i></i>Ghi thao tác</button>
+      <p id="recordHint">Chỉ ghi nút của trang thử nghiệm. Thao tác bạn bấm có hiệu lực thật, kể cả Đăng.</p>
+    </div>
+  </section>
+  <div class="toolbar row">
+    <div class="group">
+      <select id="layout" aria-label="Chọn mẫu kịch bản">
+        <option value="direct">Mẫu · Tiếp → Đăng</option>
+        <option value="indirect">Mẫu · Tiếp → Tiếp → Đăng</option>
+        <option value="blank">Kịch bản trống</option>
+        <option value="custom" disabled>Đang chỉnh sửa</option>
+      </select>
+      <div class="switch">
+        <button id="visual" aria-pressed="true">Từng bước</button>
+        <button id="raw" aria-pressed="false">JSON</button>
+      </div>
+    </div>
+    <div class="group">
+      <span id="saved" role="status"></span>
+      <button id="load" disabled>Mở nháp</button>
+      <button id="save">Lưu nháp</button>
+    </div>
+  </div>
+  <section id="canvas">
+    <aside>
+      <div class="row"><h2>Trình tự <small id="count"></small></h2><button id="add">+ Thêm bước</button></div>
+      <ol id="steps" aria-label="Danh sách bước"></ol>
+    </aside>
+    <div id="inspector">
+      <div class="row">
+        <h2 id="heading">Chi tiết bước</h2>
+        <div class="group">
+          <button id="up" aria-label="Chuyển lên">↑</button>
+          <button id="down" aria-label="Chuyển xuống">↓</button>
+          <button id="clone">Nhân đôi</button><button class="danger" id="remove">Xóa</button>
+        </div>
+      </div>
+      <div id="properties" class="grid">
+        <label>Mã bước<input id="stepId" data-key="stepId" maxlength="128"></label>
+        <label>Thao tác<select id="type" data-key="action.type">
+          <option value="click">Chuyển màn hình</option><option value="publish">Đăng · cần duyệt</option>
+        </select></label>
+        <label>Vùng nút (data-testid)<input id="targetScope" data-key="action.target.scope" maxlength="256"></label>
+        <label>Tên nút, mỗi dòng một tên<textarea id="names" data-key="action.target.names" rows="2"></textarea></label>
+        <label class="wide">Mã nút ổn định (data-testid, tùy chọn)<input id="buttonId" data-key="action.target.testId" maxlength="128" placeholder="Chỉ tự tìm lại nút đổi tên ở bước điều hướng"></label>
+        <label>Màn hình trước<input id="before" data-key="precondition.stage" maxlength="256"></label>
+        <label>Màn hình sau<input id="after" data-key="postcondition.stage" maxlength="256"></label>
+        <label class="wide">Dấu hiệu mới sau khi bấm (data-wf-marker)<input id="marker" data-key="postcondition.semanticMarker" maxlength="256"></label>
+        <label>Thời hạn (ms)<input type="number" id="deadline" data-key="policy.deadlineMs" min="1" max="120000"></label>
+        <label>Số lần thử tối đa<select id="attempts" data-key="policy.maxAttempts">
+          <option value="1">1 lần</option><option value="2">2 lần</option>
+        </select></label>
+        <div class="wide vision">
+          <div class="row">
+            <label>Đối chiếu ảnh bằng OCR
+              <select id="vision" data-key="visualEvidence.mode">
+                <option value="">Tắt</option><option value="optional">Bổ sung</option><option value="required">Bắt buộc</option>
+              </select>
+            </label>
+            <span id="visionState"></span>
+          </div>
+          <div id="visionOptions" class="grid" hidden>
+            <label>Vùng công khai (data-wf-visual)<input id="roi" data-key="visualEvidence.roi" maxlength="128"></label>
+            <label>Ngôn ngữ OCR<select id="language" data-key="visualEvidence.language">
+              <option value="eng">Tiếng Anh</option><option value="vie">Tiếng Việt</option><option value="vie+eng">Việt và Anh</option>
+            </select></label>
+            <label>Chữ trước khi bấm<input id="beforeText" data-key="visualEvidence.before" maxlength="80"></label>
+            <label>Chữ sau khi bấm<input id="afterText" data-key="visualEvidence.after" maxlength="80"></label>
+            <label>Điểm tối thiểu (70–100)<input id="minConfidence" type="number" min="70" max="100" data-key="visualEvidence.minConfidence"></label>
+            <p id="visionHint"></p>
+          </div>
+        </div>
+      </div>
+      <p id="empty" hidden>Thêm bước đầu tiên hoặc ghi thao tác trên trang thử nghiệm.</p>
+      <div id="issues"></div>
+    </div>
+  </section>
+  <section id="json" hidden>
+    <label>Kịch bản JSON v6<textarea id="workflow" spellcheck="false" rows="18"></textarea></label>
+    <p id="jsonIssues"></p>
+  </section>
+  <p class="help">Lưu nháp giữ một bản trên trình duyệt này cho mỗi profile và origin. Bản nháp không lưu mã yêu cầu hay quyền Đăng. Khi chạy, agent lưu kịch bản đang dở và mã yêu cầu trong SQLite local để khôi phục.</p>
+  <div class="row binding">
+    <label>Mã yêu cầu (intentId)<input id="intent" spellcheck="false"></label>
+    <p>Giữ mã và kịch bản cũ khi đối soát. Dùng mã mới cho tác vụ mới.</p>
+    <button id="prepare" disabled>Kiểm tra trên Chrome</button>
+  </div>
+</fieldset>
+<div id="notice" role="alert"></div>
+<div class="results">
+  <section>
+    <h2>Xác minh trước khi chạy</h2>
+    <div id="review">Chưa kiểm tra đích. Bước kiểm tra chỉ đọc trạng thái trang.</div>
+    <label id="approval" hidden><input type="checkbox" id="approve"> Tôi cho phép thực hiện bước Đăng trên bản nháp đã kiểm tra.</label>
+    <div class="group"><button id="start" disabled>Chạy kịch bản</button><button class="danger" id="stop" disabled>Dừng</button></div>
+  </section>
+  <section>
+    <div class="row"><h2>Kết quả trên profile</h2><span id="status" role="status">Chưa chạy</span></div>
+    <pre id="trace">Chưa có dữ liệu</pre>
+  </section>
+</div>
+</main>
+</body>
+</html>

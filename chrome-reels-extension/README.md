@@ -57,3 +57,7 @@ Ngôn ngữ audio và độ phân giải được chọn tại dashboard, xử l
 ## Kịch bản dùng chung từ server
 
 Kho `scenarios-pool` trên Control Server gửi JSON về local qua HTTP polling. Local kiểm tra quyền và kịch bản rồi phát từng bước cho extension qua giao thức hiện có. Cấp quyền profile và bật nhận kho server tại trang Remote của local; extension vẫn chọn đúng Chrome profile như khi chạy kịch bản local. Các action và CSS `selector` cũ không thay đổi; extension không cần kết nối trực tiếp tới server.
+
+## Bridge 5.1.0
+
+Giao thức v5 vẫn hoạt động. Để thử [Engine v6](../packages/mv3-adapter/README.md), reload extension và sao chép ID từ Options vào cấu hình local. Gói ZIP cần có cả `v6-bridge.js`. Không thêm quyền Chrome.
