@@ -17,11 +17,12 @@ const probe = z.strictObject({
 });
 const start = z.strictObject({ profile: profileName, ticket: z.uuid(), approvePublish: z.boolean().default(false) });
 const preview = z.strictObject({ context: contextSchema, stage: z.string().min(1).max(256) });
+const recover = z.strictObject({ profile: profileName, attemptId: z.uuid() });
 const stop = z.strictObject({ profile: profileName, executionId: z.uuid() });
 
 type Prepared = {
   ticket: string; binding: Run; owner: Peer; workflow: Workflow;
-  expires: number; publish: boolean; reconcile: boolean;
+  expires: number; publish: boolean; reconcile: boolean; checkpoint: string | null;
 };
 type Recording = {
   owner: Peer; context: Run['context']; scope: string; recordingId: string; recordUntil: number;
@@ -78,6 +79,7 @@ export class Mv3Host {
       connected: Boolean(peer), running: Boolean(run), recorderReady: peer?.recorderV6 === 1,
       recording: recording ? this.#publicRecording(recording) : null,
       executionId: run?.executionId, intentId: run?.intentId,
+      recovery: run ? null : this.#journal.recovery(profile),
       pending: this.#journal.pending(profile), result: this.#results.get(profile) ?? null
     };
   }
@@ -154,6 +156,21 @@ export class Mv3Host {
     } finally { this.#probing.delete(profile); }
   }
 
+  recover(input: unknown) {
+    const parsed = recover.safeParse(input);
+    if (!parsed.success) deny('invalid_checkpoint', 400);
+    const { profile, attemptId } = parsed.data;
+    if (this.active(profile) || this.#isBusy(profile)) deny('profile_busy');
+    const recovery = this.#journal.recovery(profile);
+    if (!recovery || recovery.attemptId !== attemptId) deny('stale_checkpoint');
+    const saved = this.#journal.recoverPlan(profile, attemptId, this.origins);
+    if (!saved) deny('checkpoint_unavailable');
+    const plan = validateMv3(saved.workflow);
+    if (!plan.ok || !plan.workflow.steps.some(step => step.stepId === recovery.stepId)) deny('invalid_checkpoint');
+    this.#tickets.delete(profile);
+    return { ...saved, ...recovery, workflow: plan.workflow };
+  }
+
   async prepare(input: unknown) {
     const parsed = probe.safeParse(input);
     if (!parsed.success) deny('invalid_binding', 400);
@@ -174,13 +191,16 @@ export class Mv3Host {
     this.#probing.add(profile);
     try {
       const { context, stage } = await this.#probe(owner, { origin, scope, frameId, tabId });
+      if (!this.#journal.compatible({ intentId, context }, workflow)) deny('intent_conflict');
+      const checkpoint = this.#journal.recovery(profile);
       const ticket = randomUUID();
       const reconcile = pending !== null;
+      const resumeStep = checkpoint?.intentId === intentId ? checkpoint.stepId : null;
       this.#tickets.set(profile, {
         owner, ticket, binding: { intentId, context }, workflow, publish, reconcile,
-        expires: performance.now() + 120_000
+        checkpoint: checkpoint?.attemptId ?? null, expires: performance.now() + 120_000
       });
-      return { ok: true, ticket, context, stage, publish: publish && !reconcile, reconcile };
+      return { ok: true, ticket, context, stage, resumeStep, publish: publish && !reconcile, reconcile };
     } finally { this.#probing.delete(profile); }
   }
 
@@ -194,6 +214,7 @@ export class Mv3Host {
         prepared.owner.clientId !== peer.clientId || prepared.owner.workerId !== peer.workerId) deny('stale_preview');
     const { binding, workflow, reconcile, publish } = prepared;
     const pending = this.#journal.pending(profile);
+    if ((this.#journal.recovery(profile)?.attemptId ?? null) !== prepared.checkpoint) deny('stale_preview');
     if (reconcile ? pending?.intentId !== binding.intentId : pending !== null) deny('stale_preview');
     if (!reconcile && publish && !approvePublish) deny('approval_required', 403);
     this.#tickets.delete(profile);
@@ -201,7 +222,8 @@ export class Mv3Host {
     this.#runs.set(profile, run);
     this.#results.delete(profile);
     const engine = new StepEngine({
-      adapter: new Mv3Adapter(this.transport, peer, this.#visual), journal: this.#journal,
+      adapter: new Mv3Adapter(this.transport, peer, this.#visual),
+      journal: this.#journal.withRecovery(binding, workflow),
       approve: async req => !reconcile && approvePublish && req.intentId === binding.intentId &&
         req.step.stepId === workflow.steps.at(-1)?.stepId
     });

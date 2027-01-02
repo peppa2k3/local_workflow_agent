@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Attempt, FinalState, Journal, RecordState } from './ports.js';
-import { digest } from './evidence.js';
+import type { Run, Workflow } from './contracts.js';
+import { digest, intentFingerprint } from './evidence.js';
 
 /** Pending rows are durable replay fences. They do not expire on worker timeout. */
 export class SqliteJournal implements Journal {
@@ -27,7 +28,85 @@ export class SqliteJournal implements Journal {
       );
       CREATE UNIQUE INDEX IF NOT EXISTS v6_pending_profile
         ON v6_attempts(profileHash) WHERE state = 'prepared';
+      CREATE TABLE IF NOT EXISTS v6_recovery (
+        profileHash TEXT PRIMARY KEY NOT NULL,
+        attemptId TEXT NOT NULL REFERENCES v6_attempts(attemptId),
+        originHash TEXT NOT NULL, tabId INTEGER NOT NULL, frameId INTEGER NOT NULL,
+        plan TEXT NOT NULL, planHash TEXT NOT NULL, nextStepId TEXT
+      );
+      CREATE TRIGGER IF NOT EXISTS v6_close_recovery AFTER UPDATE OF state ON v6_attempts
+      WHEN NEW.state <> 'prepared'
+      BEGIN
+        DELETE FROM v6_recovery WHERE attemptId = NEW.attemptId
+          AND (NEW.state <> 'succeeded' OR nextStepId IS NULL);
+      END;
     `);
+  }
+
+  compatible(binding: Run, workflow: Workflow) {
+    const row = this.#db.prepare('SELECT fingerprint FROM v6_intents WHERE intentId = ?').get(binding.intentId);
+    return !row || row.fingerprint === intentFingerprint(binding.context, workflow);
+  }
+
+  // Only the local MV3 host opts into keeping the latest unfinished compiled plan.
+  // The recovery row and the no-replay fence are written in the same transaction.
+  withRecovery(binding: Run, workflow: Workflow): Journal {
+    const { context } = binding;
+    return {
+      bind: (intentId, fingerprint) => this.bind(intentId, fingerprint),
+      latest: (intentId, stepId) => this.latest(intentId, stepId),
+      finish: (attemptId, state, proof) => this.finish(attemptId, state, proof),
+      prepare: (record, profile) => {
+        const index = workflow.steps.findIndex(step => step.stepId === record.stepId);
+        if (profile !== context.profile || record.intentId !== binding.intentId || index < 0) return false;
+        this.#db.exec('BEGIN IMMEDIATE');
+        try {
+          if (!this.compatible(binding, workflow) || !this.prepare(record, profile)) {
+            this.#db.exec('ROLLBACK');
+            return false;
+          }
+          this.#db.prepare(`
+            INSERT OR REPLACE INTO v6_recovery
+              (profileHash, attemptId, originHash, tabId, frameId, plan, planHash, nextStepId)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(digest(profile), record.attemptId, digest(context.origin), context.tabId, context.frameId,
+            JSON.stringify(workflow), digest(workflow), workflow.steps[index + 1]?.stepId ?? null);
+          this.#db.exec('COMMIT');
+          return true;
+        } catch (error) {
+          if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
+          throw error;
+        }
+      }
+    };
+  }
+
+  recovery(profile: string) {
+    const row = this.#db.prepare(`
+      SELECT a.intentId, a.stepId, a.attemptId, a.state, a.createdAt, r.nextStepId
+      FROM v6_recovery r JOIN v6_attempts a ON a.attemptId = r.attemptId AND a.profileHash = r.profileHash
+      WHERE r.profileHash = ? AND a.state IN ('prepared', 'succeeded')
+    `).get(digest(profile));
+    if (!row) return null;
+    const reconcile = row.state === 'prepared';
+    return {
+      intentId: String(row.intentId), attemptId: String(row.attemptId), reconcile,
+      stepId: String(reconcile ? row.stepId : row.nextStepId), createdAt: Number(row.createdAt)
+    };
+  }
+
+  recoverPlan(profile: string, attemptId: string, origins: string[]) {
+    const row = this.#db.prepare(`
+      SELECT originHash, tabId, frameId, plan, planHash FROM v6_recovery WHERE profileHash = ? AND attemptId = ?
+    `).get(digest(profile), attemptId);
+    if (!row) return null;
+    const origin = origins.find(candidate => digest(candidate) === row.originHash);
+    if (!origin) return null;
+    try {
+      const workflow: unknown = JSON.parse(String(row.plan));
+      if (digest(workflow) !== row.planHash) return null;
+      return { origin, tabId: Number(row.tabId), frameId: Number(row.frameId), workflow };
+    } catch { return null; }
   }
 
   bind(intentId: string, fingerprint: string): boolean {

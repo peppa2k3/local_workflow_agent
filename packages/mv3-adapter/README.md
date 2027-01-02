@@ -65,6 +65,22 @@ Ví dụ cho bước Tiếp của mẫu trực tiếp. Đặt thuộc tính `vis
 - Mỗi lần bấm cần marker mới, duy nhất và đúng màn hình. Dấu hiệu đã xác minh phải còn khi bắt đầu bước kế. Engine chờ trạng thái tải có khai báo trong thời hạn của bước. Nếu có hộp thoại chặn, xử lý trên trang rồi xem lại trạng thái. Khi đã gửi click, chỉ đối soát bằng mã yêu cầu và kịch bản cũ. Chữ hoặc ảnh giống nhau không xác nhận đã Đăng.
 - Có thể nhập mã nút ổn định vào `action.target.testId`. Nếu có mã, tên và mã phải cùng trỏ tới một nút duy nhất. Khi không có tên nào khớp, chỉ bước điều hướng được tìm lại bằng mã duy nhất trong đúng vùng. Xem `LOCATED_BY_TEST_ID` trong trace. Bước Đăng luôn cần đúng tên, phê duyệt và biên nhận.
 
+## Bước 6 · Mở lại đúng bước sau gián đoạn
+
+Sau khi mất phản hồi, dừng giữa chừng hoặc tải lại dashboard, chọn đúng profile rồi bấm **Mở lại đúng bước**. Lưu nháp riêng trước nếu còn thay đổi trong trình sửa. Agent đọc phiên bản kịch bản đã dùng, điền lại intentId, origin, tab và frame rồi chọn bước cần kiểm tra. Việc mở lại không tương tác với Chrome, không khôi phục vé chạy hoặc quyền Đăng.
+
+| Dashboard | Cần làm |
+| --- | --- |
+| Cần đối soát trước khi chạy tiếp | Giữ tab gốc, chọn **Kiểm tra trên Chrome** rồi **Chỉ đối soát**. Engine chỉ đọc. Nếu thiếu bằng chứng, bước vẫn chờ. |
+| Kịch bản chưa hoàn tất | Bước trước đã xác nhận. Kiểm tra lại màn hình và mã bản nháp, duyệt Đăng nếu cần rồi chọn **Tiếp tục từ bước đã lưu**. Các bước đã xác nhận được bỏ qua. |
+| Mã yêu cầu xung đột | Phiên bản JSON, profile, tab, frame, document hoặc bản nháp khác với lần đầu. Đừng tạo mã mới để thử đăng lại. Kiểm tra bản gốc và lịch sử ứng dụng. |
+
+Khi xác nhận xong một bước chờ và còn bước kế tiếp, dashboard yêu cầu thêm một lần kiểm tra. Không tự chạy tiếp sau đối soát. Nếu tab đích đã tải lại, document mới không thể thay cho document cũ. Giữ journal để điều tra. Phiên bản này chưa có cơ chế tự chuyển sang tab hoặc document mới.
+
+**Dữ liệu local.** Mốc khôi phục tách khỏi bản nháp của trình duyệt. Khi chuẩn bị gửi thao tác, agent ghi kịch bản đã biên dịch vào SQLite cùng giao dịch tạo khóa chống lặp. Lỗi ghi làm dừng trước click. Chỉ lưu một mốc gần nhất cho mỗi profile. Khi không còn bước chờ, bắt đầu gửi một kịch bản mới cùng profile có thể thay mốc dở cũ. Khi bước cuối được xác nhận hoặc thao tác kết thúc bằng bằng chứng từ chối hay không có hiệu lực, bản sao khôi phục được gỡ khỏi bảng. Lịch sử chống lặp vẫn được giữ.
+
+SQLite lưu JSON gồm tên nút, mã bước và chữ kỳ vọng, cùng mã yêu cầu trong journal. Tránh nhập bí mật vào các trường đó. Mốc không chứa ảnh, OCR thực đọc, thông tin phê duyệt, cookie hoặc nội dung trang. Mốc chỉ có từ phiên bản này. Với các bước chờ từ phiên bản cũ hãy dùng lại JSON và mã yêu cầu gốc.
+
 ## Chạy và đối soát
 
 1. Chọn profile, origin và mẫu một hoặc hai lần Tiếp. Chỉ mở một tab cùng origin hoặc nhập ID tab chính xác. Frame mặc định là 0. Frame con cần cùng origin với tab chính.

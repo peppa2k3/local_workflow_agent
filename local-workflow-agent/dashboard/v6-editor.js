@@ -3,6 +3,10 @@ const token = document.querySelector('meta[name=local-agent-session]').content;
 const profile = byId('profile'), editor = byId('workflow'), prepare = byId('prepare');
 const start = byId('start'), stop = byId('stop'), approve = byId('approve'), intent = byId('intent');
 const errors = {
+  stale_checkpoint: 'Mốc khôi phục đã thay đổi. Hãy kiểm tra lại trạng thái profile.',
+  invalid_checkpoint: 'Kịch bản đã lưu không hợp lệ. Giữ nguyên dữ liệu để đối soát.',
+  checkpoint_unavailable: 'Kiểm tra origin được phép và bản lưu trên agent.',
+  intent_conflict: 'Mã yêu cầu đã gắn với kịch bản, tài liệu hoặc bản nháp khác. Mở lại đúng bước trên tab gốc.',
   visual_unavailable: 'Không đọc được vùng ảnh. Kiểm tra cờ VISION, extension, vùng công khai và Tesseract.',
   visual_uncertain: 'OCR chưa đủ tin cậy. Kiểm tra vùng chữ và ngôn ngữ.',
   visual_conflict: 'Chữ trên ảnh khác với kịch bản. Kiểm tra màn hình trước khi tiếp tục.',
@@ -42,11 +46,12 @@ async function api(path, body) {
 function notice(error) { byId('notice').textContent = error.message; }
 const layout = byId('layout'), fields = byId('fields'), properties = byId('properties');
 let selected = 0, model, valid = false, issues = [], revision = 0, debounce;
-let recording, proposal, recorderReady = false, pending = false;
+let recovery, recording, proposal, recorderReady = false, pending = false;
 
 function buttons() {
   const locked = !!(busy || execution || recording || proposal);
   fields.disabled = locked;
+  byId('recover').disabled = locked || !recovery;
   prepare.disabled = locked || !valid || !connected;
   start.disabled = prepare.disabled || !prepared || (prepared.publish && !approve.checked);
   stop.disabled = !execution || busy;
@@ -378,6 +383,31 @@ byId('finish').onclick = () => finish(false);
 byId('cancel').onclick = () => finish(true);
 byId('apply').onclick = () => { replacePlan(proposal); showProposal(null); };
 byId('dismiss').onclick = () => showProposal(null);
+function showRecovery(item) {
+  recovery = item;
+  byId('recovery').hidden = !item;
+  if (!item) return;
+  byId('recovery').dataset.pending = String(item.reconcile);
+  byId('recoveryTitle').textContent = item.reconcile ? 'Cần đối soát trước khi chạy tiếp' : 'Kịch bản chưa hoàn tất';
+  byId('recoveryInfo').textContent = [profile.value, 'Bước ' + item.stepId, 'Yêu cầu ' + item.intentId,
+    new Date(item.createdAt).toLocaleString('vi-VN')].join(' · ');
+  byId('recoveryHint').textContent = 'Mở lại sẽ thay nội dung đang sửa. ' + (item.reconcile
+    ? 'Giữ tab và bản nháp gốc. Chỉ đọc bằng chứng, không bấm lại.'
+    : 'Các bước đã xác nhận sẽ được bỏ qua. Kiểm tra lại đích và duyệt Đăng nếu cần.');
+}
+byId('recover').onclick = () => action(async () => {
+  reset();
+  const saved = await api('recover', { attemptId: recovery.attemptId });
+  byId('origin').value = saved.origin;
+  byId('tab').value = saved.tabId;
+  byId('frame').value = saved.frameId;
+  intent.value = saved.intentId;
+  replacePlan(saved.workflow);
+  selected = saved.workflow.steps.findIndex(step => step.stepId === saved.stepId);
+  draw();
+  byId('saved').textContent = 'Đã mở bước ' + (selected + 1);
+  byId('review').textContent = 'Đã mở kịch bản đã lưu. Kiểm tra lại trên Chrome trước khi tiếp tục.';
+});
 async function refresh() {
   if (loading || busy || !profile.value) return;
   const selected = profile.value, beforeAction = actionCount;
@@ -394,6 +424,7 @@ async function refresh() {
     byId('visionState').dataset.on = String(state.visualEnabled);
     byId('visionState').textContent = state.visualEnabled ? 'Đã bật chụp vùng công khai' : 'Chưa bật chụp ảnh trên agent hoặc extension';
     pending = !!state.pending;
+    showRecovery(state.recovery);
     byId('recordHint').textContent = connected && !recorderReady ? errors.recorder_unavailable :
       'Chỉ ghi nút của trang thử nghiệm. Thao tác bạn bấm có hiệu lực thật, kể cả Đăng.';
     showRecording(state.recording);
@@ -418,7 +449,7 @@ async function action(fn) {
 fields.addEventListener('input', reset);
 byId('origin').onchange = () => { byId('saved').textContent = ''; buttons(); };
 byId('layout').onchange = () => { reset(); sample(); };
-profile.onchange = () => { connected = false; changed(); refresh(); };
+profile.onchange = () => { showRecovery(null); connected = false; changed(); refresh(); };
 approve.onchange = buttons;
 prepare.onclick = () => action(async () => {
   reset();
@@ -433,7 +464,8 @@ prepare.onclick = () => action(async () => {
   byId('review').textContent = [c.profile, c.origin, 'Tab ' + c.tabId + ' · Frame ' + c.frameId,
     'Bản nháp ' + c.entityKey, 'Màn hình ' + info.stage, 'Mã yêu cầu ' + intent.value].join('\n');
   byId('approval').hidden = !info.publish;
-  start.textContent = info.reconcile ? 'Chỉ đối soát' : 'Chạy kịch bản';
+  if (info.resumeStep) byId('review').textContent += '\nBước cần kiểm tra · ' + info.resumeStep;
+  start.textContent = info.reconcile ? 'Chỉ đối soát' : info.resumeStep ? 'Tiếp tục từ bước đã lưu' : 'Chạy kịch bản';
 });
 start.onclick = () => action(async () => {
   const ticket = prepared.ticket, approvePublish = approve.checked;

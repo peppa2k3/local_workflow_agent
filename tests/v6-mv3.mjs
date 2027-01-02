@@ -124,6 +124,7 @@ try {
     assert.equal(await ui.textContent('#notice'), '');
   };
   assert.equal((await post('/api/v6/record-start', { profile })).status, 403);
+  assert.equal((await post('/api/v6/recover', { profile })).status, 403);
   const valid = () => ui.waitForSelector('#validation[data-ok=true]');
   const record = async (mode, demo = false) => {
     await page.goto(origin + '/' + (demo ? 'demo' : mode));
@@ -217,7 +218,9 @@ try {
   await ui.click('#start');
   try { await finished('SUCCEEDED'); }
   catch (error) {
-    console.error('Last MV3 dispatch guard', await worker.evaluate(() => globalThis.__v6DispatchGuard));
+    console.error('Last MV3 guards', await worker.evaluate(() => ({
+      dispatch: globalThis.__v6DispatchGuard, capture: globalThis.__v6CaptureGuard
+    })));
     throw error;
   }
   const trace = await ui.textContent('#trace');
@@ -277,6 +280,16 @@ try {
       const blocked = await post('/api/run', { profile, name: 'wait' }, session);
       assert.equal(blocked.status, 400);
       assert.match((await blocked.json()).error, /Engine v6/);
+      await ui.reload();
+      await ui.waitForSelector('#recovery[data-pending=true]');
+      await ui.click('#recover');
+      await valid();
+      assert.equal(await ui.inputValue('#intent'), mode);
+      assert.equal(await ui.inputValue('#stepId'), 'published');
+      assert.equal(await ui.isEnabled('#start'), false);
+      assert.equal(await ui.isChecked('#approve'), false);
+      assert.equal(JSON.parse(await ui.inputValue('#workflow')).steps.at(-1).policy.deadlineMs, 3000);
+      assert.deepEqual(await page.evaluate(() => window.clicks), ['EDIT', 'REVIEW']);
       await page.evaluate(() => window.showReceipt());
       await ready();
       assert.equal(await ui.textContent('#start'), 'Chỉ đối soát');
@@ -284,6 +297,8 @@ try {
       await ui.click('#start');
       await finished('SUCCEEDED');
       assert.match(await ui.textContent('#trace'), /RECONCILE_READ_ONLY/);
+      await ui.waitForSelector('#recovery', { state: 'hidden' });
+      console.log('Recovered the exact pending workflow after dashboard reload, no second publish');
     }
     const observed = await page.evaluate(() => ({ clicks: window.clicks, wrong: window.wrong }));
     const clicks = mode === 'duplicate' ? [] : mode === 'indirect' ? ['EDIT','DETAILS','REVIEW'] : ['EDIT','REVIEW'];

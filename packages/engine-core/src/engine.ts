@@ -5,7 +5,7 @@ import {
   compileWorkflow, inspectionSchema, issuesOf, runSchema, snapshotSchema,
   type Run, type Step
 } from './contracts.js';
-import { checkTarget, digest, mayRetry, verifyEvidence } from './evidence.js';
+import { checkTarget, digest, intentFingerprint, mayRetry, verifyEvidence } from './evidence.js';
 import type {
   Approval, Attempt, BrowserAdapter, Journal, Phase, Reason, Request,
   Result, Status, TraceEvent
@@ -41,7 +41,7 @@ export class StepEngine {
     this.#active.add(profile);
     const started = performance.now();
     try {
-      const fingerprint = digest([run.context, compiled.workflow]);
+      const fingerprint = intentFingerprint(run.context, compiled.workflow);
       if (!this.#options.journal.bind(run.intentId, fingerprint)) {
         return { ...base, ...decision('BLOCKED', 'intent_conflict') };
       }

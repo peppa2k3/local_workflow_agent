@@ -235,3 +235,81 @@ test('an older extension cannot silently ignore a required button identifier', a
   await assert.rejects(host.prepare({ ...input, workflow: plan(item) }), /bridge_update_required/);
   assert.equal(host.transport.poll(peer), undefined);
 });
+
+test('restart restores the exact plan, reconciles without a click and requires fresh publish approval', async t => {
+  const { open } = init(t);
+  const first = open();
+  const { ticket } = await preview(first);
+  first.start({ profile: context.profile, ticket, approvePublish: true });
+  answer(first, 'inspect', { snapshot: { context, stage: 'EDIT', markers: ['EDIT-panel'] }, matches: 1,
+    actionable: true, effect: 'reversible_navigation', targetToken: 'navigation' });
+  await tick();
+  answer(first, 'dispatch', null, false);
+  await tick();
+  answer(first, 'observe', null, false);
+  await tick();
+  const pending = first.status(peer.profile).recovery;
+  assert.equal(pending.reconcile, true);
+  assert.equal(pending.stepId, 'review');
+  first.close();
+
+  const second = open();
+  const request = { profile: context.profile, attemptId: pending.attemptId };
+  assert.equal(second.status('another').recovery, null);
+  assert.throws(() => second.recover({ ...request, profile: 'another' }), /stale_checkpoint/);
+  assert.throws(() => second.recover({ ...request, attemptId: randomUUID() }), /stale_checkpoint/);
+  const data = second.recover(request);
+  assert.deepEqual(data.workflow, input.workflow);
+  assert.equal(data.intentId, binding.intentId);
+  assert.equal(data.tabId, context.tabId);
+  assert.equal(data.frameId, context.frameId);
+  assert.equal(data.origin, context.origin);
+  assert.equal(data.approvePublish, undefined);
+  assert.equal(second.transport.poll(peer), undefined);
+  const changed = structuredClone(input);
+  changed.workflow.steps[0].policy.deadlineMs++;
+  const reject = second.prepare(changed);
+  answer(second, 'probe', { context, stage: 'REVIEW' });
+  await assert.rejects(reject, /intent_conflict/);
+  for (const key of ['documentId', 'entityKey']) {
+    const wrong = second.prepare(input);
+    answer(second, 'probe', { context: { ...context, [key]: 'different' }, stage: 'REVIEW' });
+    await assert.rejects(wrong, /intent_conflict/);
+  }
+  const fresh = await preview(second);
+  assert.equal(fresh.reconcile, true);
+  assert.equal(fresh.publish, false);
+  second.start({ profile: peer.profile, ticket: fresh.ticket, approvePublish: true });
+  answer(second, 'observe', { context, stage: 'REVIEW', markers: ['REVIEW-panel'] });
+  await tick();
+  assert.equal(second.transport.poll(peer), undefined);
+  assert.equal(second.status(peer.profile).result.reason, 'resume_required');
+  second.close();
+
+  const third = open();
+  const resume = third.status(peer.profile).recovery;
+  assert.equal(resume.stepId, 'published');
+  assert.equal(resume.reconcile, false);
+  const check = third.prepare(input);
+  answer(third, 'probe', { context, stage: 'REVIEW' });
+  const info = await check;
+  assert.equal(info.resumeStep, 'published');
+  assert.equal(info.publish, true);
+  assert.throws(() => third.start({ profile: peer.profile, ticket: info.ticket }), /approval_required/);
+  third.start({ profile: peer.profile, ticket: info.ticket, approvePublish: true });
+  await tick(); // the committed navigation is replayed before inspecting the remaining step
+  answer(third, 'inspect', { snapshot: { context, stage: 'REVIEW', markers: ['REVIEW-panel'] },
+    actionable: true, matches: 1, effect: 'irreversible', targetToken: 'publish' });
+  await tick();
+  answer(third, 'dispatch', 'sent');
+  await tick();
+  answer(third, 'observe', { context, stage: 'PUBLISHED', markers: ['PUBLISHED-panel'],
+    receipt: { id: 'receipt', intentId: binding.intentId, entityKey: context.entityKey, stepId: 'published' } });
+  await tick();
+  const done = third.status(peer.profile);
+  assert.equal(done.result.status, 'SUCCEEDED');
+  assert.deepEqual(done.result.trace.filter(e => e.phase === 'DISPATCHING').map(e => e.stepId), ['published']);
+  assert.equal(done.pending, null);
+  assert.equal(done.recovery, null);
+  assert.throws(() => third.recover(request), /stale_checkpoint/);
+});

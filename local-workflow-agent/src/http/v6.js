@@ -54,6 +54,7 @@ function createV6({ database, workflows, readBody, dashboardAuthorized, port, da
     }
     if (route === '/api/v6/record-start') return json(200, await host.beginRecording(input));
     if (route === '/api/v6/record-stop') return json(200, await host.endRecording(input));
+    if (route === '/api/v6/recover') return json(200, host.recover(input));
     if (route === '/api/v6/prepare') return json(200, await host.prepare(input));
     if (route === '/api/v6/start') return json(202, host.start(input));
     if (route === '/api/v6/stop') return json(202, host.stop(input));

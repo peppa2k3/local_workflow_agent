@@ -18,6 +18,14 @@
   <h1>Biên tập kịch bản <small>v6</small></h1>
   <span id="validation" role="status">Đang kiểm tra…</span>
 </div>
+<section id="recovery" hidden>
+  <div class="row">
+    <h2 id="recoveryTitle">Kịch bản đang dở</h2>
+    <button id="recover">Mở lại đúng bước</button>
+  </div>
+  <p id="recoveryInfo"></p>
+  <p id="recoveryHint"></p>
+</section>
 <section id="recording" hidden>
   <h2>Đang ghi thao tác</h2>
   <p id="recordInfo"></p>
@@ -120,7 +128,7 @@
     <label>Kịch bản JSON v6<textarea id="workflow" spellcheck="false" rows="18"></textarea></label>
     <p id="jsonIssues"></p>
   </section>
-  <p class="help">Lưu nháp giữ một bản trên trình duyệt này cho mỗi profile và origin. Mã yêu cầu và quyền Đăng không được lưu.</p>
+  <p class="help">Lưu nháp giữ một bản trên trình duyệt này cho mỗi profile và origin. Bản nháp không lưu mã yêu cầu hay quyền Đăng. Khi chạy, agent lưu kịch bản đang dở và mã yêu cầu trong SQLite local để khôi phục.</p>
   <div class="row binding">
     <label>Mã yêu cầu (intentId)<input id="intent" spellcheck="false"></label>
     <p>Giữ mã và kịch bản cũ khi đối soát. Dùng mã mới cho tác vụ mới.</p>

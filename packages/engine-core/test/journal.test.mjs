@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { compileWorkflow } from '@local-workflow/engine-core';
 import { spawnSync } from 'node:child_process';
 import { SqliteJournal } from '@local-workflow/engine-core/sqlite';
 import { binding, context, plan, publish, setup, step } from './fixture.mjs';
@@ -141,4 +143,43 @@ test('reconcile mode reads an unresolved step but cannot execute the following s
   assert.equal(result.reason, 'resume_required');
   assert.equal(first.journal.pending(context.profile), null);
   assert.deepEqual(restored.calls, { inspect: [], dispatch: [], observe: ['reconcile'] });
+});
+
+test('failed checkpoint write rolls back the replay fence and prevents dispatch', async t => {
+  const path = store(t);
+  const db = new SqliteJournal(path);
+  const raw = new DatabaseSync(path);
+  t.after(() => { raw.close(); db.close(); });
+  raw.exec("CREATE TRIGGER fail_save BEFORE INSERT ON v6_recovery BEGIN SELECT RAISE(ABORT, 'disk error'); END;");
+  const input = compileWorkflow(plan(step())).workflow;
+  const journal = db.withRecovery(binding, input);
+  const { engine, calls } = setup(t, {}, { journal });
+  assert.equal((await engine.run(input, binding)).reason, 'journal_error');
+  assert.deepEqual(calls.dispatch, []);
+  assert.equal(db.pending(context.profile), null);
+  assert.equal(db.recovery(context.profile), null);
+  raw.exec('DROP TRIGGER fail_save');
+  assert.equal((await engine.run(input, binding)).status, 'SUCCEEDED');
+  assert.equal(db.recovery(context.profile), null);
+});
+
+test('stored recovery excludes context and approval, rejects disallowed origins and corrupted JSON', async t => {
+  const path = store(t);
+  const db = new SqliteJournal(path);
+  const raw = new DatabaseSync(path);
+  t.after(() => { raw.close(); db.close(); });
+  const input = compileWorkflow(plan(step())).workflow;
+  const journal = db.withRecovery(binding, input);
+  const { engine } = setup(t, { observe() { throw Error('lost'); } }, { journal });
+  await engine.run(input, binding);
+  const { attemptId } = db.recovery(context.profile);
+  const json = JSON.stringify(raw.prepare('SELECT * FROM v6_recovery').get());
+  for (const privateValue of [context.origin, context.documentId, context.entityKey, context.profile, 'approvePublish', 'ticket']) {
+    assert.equal(json.includes(privateValue), false);
+  }
+  assert.equal(db.recoverPlan(context.profile, attemptId, ['https://unrelated.test']), null);
+  assert.deepEqual(db.recoverPlan(context.profile, attemptId, [context.origin]).workflow, input);
+  raw.prepare('UPDATE v6_recovery SET plan = ?').run('{"schemaVersion":6,"steps":[]}');
+  assert.equal(db.recoverPlan(context.profile, attemptId, [context.origin]), null);
+  assert.equal(db.pending(context.profile).stepId, 'review');
 });

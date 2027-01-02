@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto';
-import type { Context, Inspection, Run, Snapshot, Step } from './contracts.js';
+import type { Context, Inspection, Run, Snapshot, Step, Workflow } from './contracts.js';
 import type { Attempt } from './ports.js';
 
 export function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export function intentFingerprint(context: Context, workflow: Workflow) {
+  return digest([context, workflow]);
 }
 
 function sameContext(expected: Context, actual: Context): boolean {

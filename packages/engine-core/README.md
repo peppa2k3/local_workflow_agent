@@ -69,3 +69,7 @@ Nếu bật [đối chiếu OCR](../mv3-adapter/README.md), adapter cung cấp `
 ## Giới hạn của bản alpha
 
 Bản này hỗ trợ chuỗi chuyển stage tuyến tính trên cùng một đối tượng. Các tính năng nhập liệu cùng stage, chuyển document, chuyển profile, phê duyệt trên web và chuyển đổi JSON v5 cần tích hợp riêng. Journal lưu dấu vết băm của bằng chứng, không cung cấp bảo đảm exactly-once ở hệ thống ngoài. Mở rộng schema và test trước khi thêm loại step mới. Xem [fixture](test/fixture.mjs) và [kiểm thử sự cố](test/journal.test.mjs).
+
+## Khôi phục trên agent local
+
+`SqliteJournal.withRecovery(binding, workflow)` tạo journal cho một lần chạy MV3. Trong cùng giao dịch SQLite, `prepare` ghi cả khóa chống lặp và bản sao kịch bản đã biên dịch. Khi ghi kết quả, trigger SQLite giữ lại bước tiếp theo nếu có hoặc gỡ bản sao đã kết thúc. Journal thường của các adapter khác không sao chép kịch bản. Kiểm tra `compatible` tại bước xem trước và `bind` tại bước chạy dùng cùng fingerprint. Không dùng bản sao lưu như một phê duyệt. Xem [cách khôi phục trên dashboard](../mv3-adapter/README.md).

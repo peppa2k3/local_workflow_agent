@@ -178,15 +178,33 @@ async function releaseVisual(session) {
   }
 }
 
-async function holdVisual(tabId) {
+async function holdVisual(target, command) {
+  const { tabId } = target;
   if (visualSession && visualSession.tabId !== tabId) await releaseVisual(visualSession);
   if (debuggerTabs.has(tabId)) return true;
   if (!visualSession) {
     try { await chrome.debugger.attach({ tabId }, '1.3'); }
     catch { return false; }
     visualSession = { tabId };
-    // Make the first target measurement after Chrome has laid out the debugger banner.
-    await new Promise(resolve => setTimeout(resolve, 150));
+    const opened = visualSession;
+    // The banner animates in several frames. Require stable viewport measurements
+    // before taking a reservation, without reading or acting on any other tab.
+    let last, stableSince;
+    const until = Math.min(Date.now() + 2000, command.expiresAt - 100);
+    try {
+      while (visualSession === opened && Date.now() < until) {
+        const [item] = await chrome.scripting.executeScript({
+          target, world: 'ISOLATED', func: () => [innerWidth, innerHeight, scrollX, scrollY, devicePixelRatio]
+        });
+        if (item?.documentId !== command.documentId || item.frameId !== 0) break;
+        const current = JSON.stringify(item.result);
+        if (last !== current) { last = current; stableSince = Date.now(); }
+        else if (Date.now() - stableSince >= 450) { opened.stable = true; break; }
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+    } finally {
+      if (!opened.stable) await releaseVisual(opened);
+    }
   }
   const session = visualSession;
   if (!session) return false;
@@ -208,20 +226,28 @@ async function captureV6Label(command, target) {
     return item?.documentId === command.documentId && item.frameId === 0 ? item.result : null;
   };
   try {
-    if (!await holdVisual(target.tabId)) return null;
+    globalThis.__v6CaptureGuard = 'session';
+    if (!await holdVisual(target, command)) return null;
+    globalThis.__v6CaptureGuard = 'public_region';
     const area = await read(false);
     if (!area) return null;
     const { x, y, width, height, scrollX, scrollY } = area;
+    globalThis.__v6CaptureGuard = 'screenshot';
     const { data } = await chrome.debugger.sendCommand(source, 'Page.captureScreenshot', {
       format: 'png', fromSurface: true, captureBeyondViewport: false,
       clip: { x: x + scrollX, y: y + scrollY, width, height, scale: 1 }
     });
-    if (!data || data.length > 65536 || JSON.stringify(area) !== JSON.stringify(await read(true))) return null;
+    if (!data || data.length > 65536) return null;
+    globalThis.__v6CaptureGuard = 'check_region';
+    const verified = await read(true);
+    if (!verified || Object.keys(area).some(key => verified[key] !== area[key])) return null;
+    globalThis.__v6CaptureGuard = 'dimensions';
     // Discard captures if the browser returned a different area or unexpected scale.
     const bytes = Uint8Array.from(atob(data.slice(0, 32)), char => char.charCodeAt(0));
     const header = new DataView(bytes.buffer);
     if (Math.abs(header.getUint32(16) - width * area.dpr) > 1 ||
         Math.abs(header.getUint32(20) - height * area.dpr) > 1) return null;
+    globalThis.__v6CaptureGuard = 'captured';
     return data;
   } catch { return null; }
 }
@@ -255,7 +281,7 @@ async function runV6Command(command, client, workerId, call) {
       const data = await captureV6Label(command, target);
       return call('/v6/result', { ...correlation, ok: true, value: data }, client);
     }
-    if (command.useVisual && command.kind === 'inspect') await holdVisual(tabId);
+    if (command.useVisual && command.kind === 'inspect') await holdVisual(target, command);
     const [injection] = await chrome.scripting.executeScript({
       target, world: 'ISOLATED', func: v6Document, args: [command]
     });

@@ -462,3 +462,7 @@ Trên extension 5.3.0, **Ghi thao tác** chỉ thu click do người dùng thự
 Với ứng dụng đã khai báo, mỗi bước cần một marker mới và duy nhất. Chờ `aria-busy="true"`, `data-wf-loading="true"` hoặc progressbar kết thúc. Khi modal chặn, kiểm tra thủ công. Mã nút `action.target.testId` giúp tìm lại nút điều hướng đổi tên khi không có đích cạnh tranh. Không tự sửa đích Đăng.
 
 Bật `LOCAL_AGENT_V6_VISION=1` và chọn OCR trong từng bước để đối chiếu vùng chữ công khai trước và sau thao tác. Xem [cách cài Tesseract, mẫu JSON và giới hạn chụp](../../packages/mv3-adapter/README.md). Kết quả ảnh chưa xác định sau khi bấm ở chế độ bắt buộc cần đối soát, không lặp thao tác.
+
+### Mở lại bước dở v6
+
+Chọn profile rồi **Mở lại đúng bước** để nạp kịch bản và mã yêu cầu từ SQLite local. Việc mở lại chỉ thay nội dung trình sửa. Nếu có bước chưa rõ kết quả, chọn **Kiểm tra trên Chrome** rồi **Chỉ đối soát**. Khi cần tiếp tục, kiểm tra đúng tab và bản nháp gốc, duyệt lại Đăng. Tránh đưa bí mật vào nhãn bước và JSON vì agent lưu bản sao của kịch bản đang dở. Xem [phạm vi khôi phục](../../packages/mv3-adapter/README.md).
